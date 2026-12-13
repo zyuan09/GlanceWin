@@ -1,0 +1,58 @@
+﻿using System;
+using System.Drawing;
+using System.Collections;
+using System.Reflection;
+using System.Windows.Forms;
+class FlowTest{
+ const BindingFlags flags=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance;
+ static Overview o;
+ static object Get(object t,string key){return t.GetType().GetField(key,flags).GetValue(t);}
+ static void Set(object t,string key,object val){t.GetType().GetField(key,flags).SetValue(t,val);}
+ static object Call(string key,params object[] args){return typeof(Overview).GetMethod(key,flags).Invoke(o,args);}
+ static void Check(bool pass,string msg){if(!pass)throw new Exception(msg);}
+ static void Frame(){System.Threading.Thread.Sleep(205);Call("Frame");}
+ static void Wheel(int delta){Call("OnMouseWheel",new MouseEventArgs(MouseButtons.None,0,0,0,delta));}
+ [STAThread]static void Main(){
+ int runs=0;
+ var rng=new Random(122);
+ foreach(int n in new[]{0,1,2,3,6,10,12,13,16,20,24,25,32,54,100})
+ foreach(int width in new[]{768,1280,1920,2560,3840})
+ foreach(int min in new[]{240,360,600,900,1200}){
+ var area=new Rectangle(35,30,width-70,width*9/16-60);
+ var centers=new PointF[n];var sizes=new Size[n];
+ for(int i=0;i<n;i++){sizes[i]=new Size(rng.Next(300,2100),rng.Next(400,1100));centers[i]=new PointF(.5f,.5f);}
+ var cells=Overview.Flow(area,sizes,centers,20,min);Check(cells.Length==n,"length");
+ for(int i=0;i<n;i++){
+ var r=Overview.Fit(cells[i],sizes[i]);
+ Check(r.Width+1>=Math.Min(min,Math.Min(area.Width,area.Height*(double)sizes[i].Width/sizes[i].Height)),"width");
+ Check(area.Left<=r.Left&&area.Right>=r.Right&&r.Top>=area.Top,"bounds");
+ for(int j=0;j<i;j++)Check(!cells[j].IntersectsWith(cells[i]),"collision");
+ }
+ runs++;
+ }
+ Console.WriteLine(runs+" flow layouts passed");
+ using(o=new Overview()){
+ var handle=o.Handle;o.Bounds=new Rectangle(0,0,1100,680);
+ Set(o,"pad",12);Set(o,"margin",42);Set(o,"ms",0);Set(o,"moveMs",0);Set(o,"minPreview",360);
+ IList tiles=(IList)Get(o,"tiles");
+ var tile=typeof(Overview).GetNestedType("Tile",BindingFlags.NonPublic);
+ for(int i=0;i<35;i++){
+ tiles.Add(Activator.CreateInstance(tile,true));
+ if(i==0){Call("ArrangePage",false,false);Call("Pick",0,true);Wheel(-120);Check((bool)Get(o,"selected")&&(int)Get(o,"scrollGoal")==0,"single");}
+ }
+ Set(o,"selected",false);Call("ArrangePage",false,false);
+ Check((int)Get(o,"scrollLimit")>0,"overflow");Wheel(-120);Frame();
+ Check((int)Get(o,"scrollY")>0&&!(bool)Get(o,"selected"),"wheel");
+ Wheel(-24000);Frame();
+ Check((int)Get(o,"scrollY")==(int)Get(o,"scrollLimit"),"bottom");
+ var rect=(Rectangle)Get(tiles[34],"cell");
+ Check((int)Call("Hit",new Point(rect.X+4,rect.Y+4))==34,"hit");
+ tiles.RemoveAt(34);Call("Rearrange");Check((int)Get(o,"scrollY")<=(int)Get(o,"scrollLimit"),"reflow");
+ Call("Pick",0,true);Frame();Check((int)Get(o,"scrollY")<100,"keyboard up");
+ Call("Pick",33,true);Frame();Check(((Rectangle)Get(tiles[33],"cell")).Bottom<=o.Height,"keyboard down");
+ Wheel(24000);Frame();Check((int)Get(o,"scrollY")==0,"top");
+ Console.WriteLine("wheel, hit, reflow, keyboard passed");
+ }
+ }
+}
+

@@ -1,0 +1,19 @@
+## 构建和验证
+
+在 Windows 10/11 x64、.NET Framework 4.8 环境运行 build.cmd，输出 bin\Glance.exe。无需 NuGet 包。另一种方式是使用安装了 .NET Framework 4.8 开发工具的 Visual Studio 打开 Glance.sln。
+
+发布构建使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1。将 ISCC 环境变量设为编译器完整路径，或将编译器加入 PATH。运行 package.cmd 完成编译、回归测试及打包。发布时只选 dist 目录里当前版本的 Setup-x64.exe。bin 中的文件仅用于本地开发测试。
+
+运行 test.cmd 验证键盘状态、窗口排序、滚动和设置布局。请在交互式 Windows 会话中执行。界面测试会短暂打开设置窗，测试图像仅写入 bin。
+
+## 结构
+
+- Input 负责单键判断及键盘、鼠标监听。
+- Services 负责配置迁移和登录启动。
+- Core 负责空间记忆、窗口收集、排版和动画。
+- UI、Rendering、Native 分别负责窗口交互、壁纸与绘制、系统接口。Overview 的局部类共享同一个 UI 生命周期。
+
+偏好写在 HKCU\Software\Glance，首次启动从 HKCU\Software\WinView 复制缺失的八项设置。原有键保留。新旧单实例互斥锁并存，避免旧程序重复接管按键。
+单独编译 tests\MigrationTest.cs 与 src 源码并指定入口 MigrationTest 可测试旧设置迁移。测试会创建随机的临时注册表键并清除。
+可选 ListenerTest 会真实安装和卸载监听五次，测试期间请勿操作键盘。
+运行 integration.cmd 可执行上述两项可选集成测试。

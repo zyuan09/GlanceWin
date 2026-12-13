@@ -1,0 +1,24 @@
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform>AnyCPU</Platform>
+    <ProjectGuid>{17A428DB-B895-4964-983C-9A0F0991CC27}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Glance</AssemblyName>
+    <RootNamespace>Glance</RootNamespace>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <ApplicationIcon>assets\Glance.ico</ApplicationIcon>
+    <ApplicationManifest>assets\Glance.manifest</ApplicationManifest>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <Optimize Condition=" '$(Configuration)' == 'Release' ">true</Optimize>
+    <Prefer32Bit>false</Prefer32Bit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System"/><Reference Include="System.Core"/>
+    <Reference Include="System.Drawing"/><Reference Include="System.Windows.Forms"/>
+    <Reference Include="Microsoft.CSharp"/>
+    <Compile Include="src\**\*.cs"/>
+    <None Include="assets\Glance.manifest"/><Content Include="assets\Glance.ico"/>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

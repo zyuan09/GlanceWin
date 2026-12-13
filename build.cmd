@@ -1,0 +1,8 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if not exist bin mkdir bin
+set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+"%CSC%" /nologo /target:winexe /platform:anycpu /optimize+ /win32icon:assets\Glance.ico /win32manifest:assets\Glance.manifest /out:bin\Glance.exe /recurse:src\*.cs
+exit /b %errorlevel%
