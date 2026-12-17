@@ -4,7 +4,7 @@ using System.Text;
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.Threading;
+using System.Linq;
 using System.Windows.Forms;
 
 internal sealed partial class Overview {
@@ -45,7 +45,7 @@ internal sealed partial class Overview {
     Swatch previewBox;
     static readonly Color ink=Color.FromArgb(30,43,64),sub=Color.FromArgb(90,106,128),blue=Color.FromArgb(35,99,207);
     static Label Caption(Control p,string text,int x,int y,int w,int h,bool bold=false){
-        var l=new Label{Text=text,Bounds=new Rectangle(x,y,w,h),ForeColor=bold?ink:sub,TextAlign=ContentAlignment.MiddleLeft};
+        var l=new Label{UseMnemonic=false,Text=text,Bounds=new Rectangle(x,y,w,h),ForeColor=bold?ink:sub,TextAlign=ContentAlignment.MiddleLeft};
 
         p.Controls.Add(l);return l;
     }
@@ -54,11 +54,6 @@ internal sealed partial class Overview {
             BackColor=primary?blue:Color.White,ForeColor=primary?Color.White:blue,Cursor=Cursors.Hand};
         b.FlatAppearance.BorderSize=primary?0:1;b.FlatAppearance.BorderColor=Color.FromArgb(214,222,235);
         p.Controls.Add(b);return b;
-    }
-    static NumericUpDown Millis(Control p,string text,int y,int value,string unit="ms"){
-        Caption(p,text,20,y,145,28);
-        var v=new NumericUpDown{Minimum=0,Maximum=3000,Value=value,Bounds=new Rectangle(167,y+1,84,28),TextAlign=HorizontalAlignment.Right,AccessibleName=text};
-        p.Controls.Add(v);Caption(p,unit,258,y,35,28);return v;
     }
     // Explicit device-pixel layout keeps .NET Framework controls and native
     // controls on the same scale, including when crossing monitor boundaries.
@@ -81,154 +76,194 @@ internal sealed partial class Overview {
             base.WndProc(ref m);
         }
     }
-    sealed class SettingsLayout:IDisposable {
-        readonly SettingsWindow form;
-        readonly Panel body=new Panel{AutoScroll=true}, content=new Panel();
-        readonly Panel left,right,login,management;
-        readonly PictureBox logo;
-        readonly Label brand,version,status;
-        readonly Button exit,reset,cancel,save,refresh,start;
-        readonly Label[] leftText,rightText,loginText,manageText;
-        readonly NumericUpDown[] fields;
-        readonly TrackBar blur,dark;
-        readonly Swatch preview;
-        Font normal,medium,section,title;
-        bool busy;
-        int dpi;
-        public SettingsLayout(SettingsWindow f,Panel l,Panel r,Panel a,Panel manage,PictureBox image,Label name,Label release,Label state,
-            Button quit,Button defaults,Button back,Button apply,Button reload,Button launch,Swatch swatch,TrackBar frost,TrackBar shade){
-            form=f;left=l;right=r;login=a;management=manage;logo=image;brand=name;version=release;status=state;
-            exit=quit;reset=defaults;cancel=back;save=apply;refresh=reload;start=launch;
-            preview=swatch;blur=frost;dark=shade;
-            leftText=Collect<Label>(left);rightText=Collect<Label>(right);loginText=Collect<Label>(login);
-            fields=Collect<NumericUpDown>(right);manageText=Collect<Label>(management);
-            body.Controls.Add(content);form.Controls.Add(body);
-            content.Controls.AddRange(new Control[]{left,right,management,login});
-            foreach(var t in new[]{blur,dark}){t.AutoSize=false;t.TickStyle=TickStyle.None;}
-            form.ScaleChanged=delegate(int n){Adjust(n,false);};
-            form.ClientSizeChanged+=delegate{Layout();};
-            Adjust(form.CurrentDpi(),true);
+
+    sealed partial class SettingsLayout:IDisposable {
+        readonly SettingsWindow f;
+        readonly Overview o;
+        readonly Panel body=new Panel{AutoScroll=true},surface=new Panel(),nav=new Panel{BackColor=Color.White};
+        readonly Swatch page=new Swatch();
+        readonly Button[] links=new Button[6];
+        readonly string[] names={"概览背景","切换动画","窗口管理","后台应用","启动与运行","关于"};
+        readonly string[] glyphs={"\ue91b","\ue7c1","\ue8a7","\ue71d","\ue7e8","\ue946"};
+        readonly Timer slide=new Timer{Interval=15};
+        readonly Stopwatch clock=new Stopwatch();
+        readonly List<Font> fonts=new List<Font>();
+        int dpi,current;
+        Font normal,title,symbol;
+        int P(int n){return (int)Math.Round(n*dpi/96.0);}
+        Rectangle Box(int x,int y,int w,int h){return new Rectangle(P(x),P(y),P(w),P(h));}
+        Label TextAt(Control c,string text,int x,int y,int w,int h,bool strong=false){
+            return Caption(c,text,P(x),P(y),P(w),P(h),strong);
         }
-        static T[] Collect<T>(Control owner) where T:Control{
-            var list=new List<T>();
-            foreach(Control c in owner.Controls)if(c is T)list.Add((T)c);
-            return list.ToArray();
+        Button ButtonAt(Control c,string text,int x,int y,int w,bool main=false){
+            var b=ActionButton(c,text,P(x),P(y),P(w),main);b.Height=P(36);return b;
         }
-        int P(int value){return (int)Math.Round(value*dpi/96.0);}
-        static int Measure(string s,Font font){
-            return TextRenderer.MeasureText(s,font,Size.Empty,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine).Width;
+        Panel Card(int y,int h){
+            var panel=new Panel{Bounds=Box(0,y,530,h),BackColor=Color.White};
+            using(var path=Rounded(panel.ClientRectangle,P(20)))panel.Region=new Region(path);
+            page.Controls.Add(panel);return panel;
         }
-        static void Put(Control c,int x,int y,int w,int h){c.SetBounds(x,y,Math.Max(1,w),Math.Max(1,h));}
-        public void Adjust(int n,bool initial){
-            if(dpi==Math.Max(96,n))return;busy=true;dpi=Math.Max(96,n);
-            var prior=new[]{normal,medium,section,title};
-            normal=new Font("Microsoft YaHei UI",P(14),FontStyle.Regular,GraphicsUnit.Pixel);
-            medium=new Font("Microsoft YaHei UI",P(14),FontStyle.Bold,GraphicsUnit.Pixel);
-            section=new Font("Microsoft YaHei UI",P(16),FontStyle.Bold,GraphicsUnit.Pixel);
-            title=new Font("Segoe UI",P(24),FontStyle.Bold,GraphicsUnit.Pixel);
-            form.Font=normal;brand.Font=title;status.Font=medium;
-            foreach(var labels in new[]{leftText,rightText,loginText,manageText})labels[0].Font=section;
-            leftText[3].Font=leftText[4].Font=medium;
-            foreach(var v in fields){v.Font=normal;v.ThousandsSeparator=false;}
-            foreach(var old in prior)if(old!=null)old.Dispose();
-            var screen=initial?Screen.FromPoint(Cursor.Position):Screen.FromControl(form);
-            var area=screen.WorkingArea;
-            int frameW=form.Width-form.ClientSize.Width,frameH=form.Height-form.ClientSize.Height;
-            form.MinimumSize=new Size(Math.Min(area.Width,P(430)+frameW),Math.Min(area.Height,P(380)+frameH));
+        public SettingsLayout(Overview owner,SettingsWindow form){
+            o=owner;f=form;current=Preferences.Read("SettingsPage",0,5);
+            f.Controls.Add(body);body.Dock=DockStyle.Fill;
+            body.Controls.Add(surface);surface.Controls.AddRange(new Control[]{nav,page});
+            f.ScaleChanged=n=>Adjust(n,false);
+            f.Resize+=delegate{Center();};
+            f.Move+=delegate{if(o.previewBox!=null)o.previewBox.Invalidate();};
+            slide.Tick+=delegate{
+                double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/120);
+                page.Top=P(22+(int)(8*(1-t)*(1-t)));if(t>=1)slide.Stop();
+            };
+            o.AppsChanged+=ReloadList;
+            Adjust(f.CurrentDpi(),true);
+        }
+        void Center(){
+            surface.Location=new Point(Math.Max(0,(body.ClientSize.Width-surface.Width)/2)+body.AutoScrollPosition.X,
+                Math.Max(0,(body.ClientSize.Height-surface.Height)/2)+body.AutoScrollPosition.Y);
+        }
+        static void Clear(Control c){while(c.Controls.Count>0)c.Controls[0].Dispose();}
+        public void Adjust(int scale,bool initial){
+            dpi=scale;slide.Stop();
+            body.SuspendLayout();Clear(nav);Clear(page);surface.Font=null;
+            foreach(var font in fonts)font.Dispose();fonts.Clear();
+            normal=new Font("Microsoft YaHei UI",P(14),GraphicsUnit.Pixel);
+            title=new Font("Microsoft YaHei UI",P(21),FontStyle.Bold,GraphicsUnit.Pixel);
+            symbol=new Font("Segoe MDL2 Assets",P(17),GraphicsUnit.Pixel);
+            fonts.AddRange(new[]{normal,title,symbol});
+            surface.Font=normal;surface.Size=new Size(P(774),P(542));
             if(initial){
-                int w=Math.Min(P(852)+frameW,area.Width-P(24)),h=Math.Min(P(740)+frameH,area.Height-P(28));
-                form.Bounds=new Rectangle(area.X+(area.Width-w)/2,area.Y+(area.Height-h)/2,w,h);
+                var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+                f.ClientSize=surface.Size;
+                f.Size=new Size(Math.Min(area.Width,f.Width),Math.Min(area.Height,f.Height));
+                f.Location=new Point(area.Left+(area.Width-f.Width)/2,area.Top+(area.Height-f.Height)/2);
             }
-            busy=false;Layout();
+            nav.Bounds=Box(0,0,190,542);page.Bounds=Box(216,22,532,506);
+            var logo=new Swatch{Bounds=Box(20,27,31,31)};
+            logo.Paint+=delegate(object sender,PaintEventArgs e){e.Graphics.DrawIcon(f.Icon,logo.ClientRectangle);};nav.Controls.Add(logo);
+            TextAt(nav,"Glance",59,18,120,46,true).Font=title;
+            for(int i=0;i<links.Length;i++){
+                int n=i;
+                var b=links[i]=ButtonAt(nav,names[i],12,87+i*49,166);
+                b.Height=P(42);b.FlatAppearance.BorderSize=0;b.TextAlign=ContentAlignment.MiddleLeft;
+                b.Padding=new Padding(P(40),0,0,0);
+                b.Paint+=delegate(object sender,PaintEventArgs e){
+                    TextRenderer.DrawText(e.Graphics,glyphs[n],symbol,new Rectangle(P(12),0,P(25),b.Height),b.ForeColor,
+                        TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
+                };
+                b.Click+=delegate{if(current!=n)SelectPage(n,true);};
+            }
+            TextAt(nav,"●  运行中",23,435,145,30).ForeColor=Color.SeaGreen;
+            ButtonAt(nav,"退出 Glance",18,477,152).Click+=delegate{f.Close();Application.ExitThread();};
+            SelectPage(current,false);body.ResumeLayout(true);Center();
         }
-        public void Layout(){
-            if(busy||form.IsDisposed||dpi==0||form.WindowState==FormWindowState.Minimized)return;
-            busy=true;
-            try{
-                int w=form.ClientSize.Width,h=form.ClientSize.Height;
-                int pad=P(w<P(650)?16:24),gap=P(16),head=P(76);
-                int btnH=Math.Max(P(38),normal.Height+P(16));
-                int[] widths={Math.Max(P(126),Measure(exit.Text,normal)+P(28)),Math.Max(P(106),Measure(reset.Text,normal)+P(24)),P(92),Math.Max(P(116),Measure(save.Text,normal)+P(32))};
-                bool wrap=w<2*pad+widths[0]+widths[1]+widths[2]+widths[3]+P(48);
-                int foot=btnH+P(36)+(wrap?btnH+P(10):0);
-                int y=h-P(18)-btnH;
-                Put(exit,pad,wrap?y-btnH-P(10):y,widths[0],btnH);
-                Put(save,w-pad-widths[3],y,widths[3],btnH);
-                Put(cancel,save.Left-P(10)-widths[2],y,widths[2],btnH);
-                Put(reset,wrap?w-pad-widths[1]:cancel.Left-P(10)-widths[1],wrap?exit.Top:y,widths[1],btnH);
-                Put(logo,pad,P(19),P(38),P(38));
-                int nameW=Measure(brand.Text,title)+P(5);
-                Put(brand,logo.Right+P(9),0,nameW,head);
-                Put(version,brand.Right+P(2),P(3),P(66),head-P(3));
-                Put(status,w-pad-P(100),0,P(100),head);
-                int available=Math.Max(1,h-head-foot);
-                Put(body,0,head,w,available);
-                int row=Math.Max(P(43),fields[0].PreferredHeight+P(12));
-                int timingH=P(96)+row*fields.Length,loginH=P(90)+2*btnH;
-                int minLeft=P(384),manageH=P(218);
-                bool stack=w<P(786);
-                int needed=stack?minLeft+timingH+manageH+loginH+3*gap:
-                    Math.Max(minLeft+gap+loginH,timingH+gap+manageH);
-                int height=Math.Max(available,needed);
-                int viewport=w-(height>available?Math.Max(P(21),SystemInformation.VerticalScrollBarWidth+2):0);
-                int inner=Math.Max(P(360),viewport-2*pad);
-                int leftW=stack?inner:(inner-gap)*52/100;
-                int rightW=stack?inner:inner-leftW-gap;
-                int lx=pad,rx=stack?pad:pad+leftW+gap;
-                int lh=stack?minLeft:height-gap-loginH,ry=stack?lh+gap:0;
-                int extra=stack?0:(height-timingH-gap-manageH)*2/3,th=timingH+extra;
-                int my=ry+th+gap,mh=stack?manageH:height-my;
-                body.SuspendLayout();content.SuspendLayout();
-                try{
-                    content.Size=new Size(viewport,height);
-                    Put(left,lx,0,leftW,lh);Put(right,rx,ry,rightW,th);
-                    Put(management,rx,my,rightW,mh);
-                    Put(login,lx,stack?my+mh+gap:lh+gap,leftW,loginH);
-                    int x=P(20),cap=P(36),line=Math.Max(P(28),normal.Height+P(6));
-                    Put(refresh,leftW-x-P(112),P(14),P(112),btnH);
-                    Put(leftText[0],x,refresh.Top,refresh.Left-x-P(8),btnH);
-                    int track=P(36),block=line+track+P(12);
-                    int y1=lh-2*block-P(10);
-                    Put(preview,x,refresh.Bottom+P(14),leftW-2*x,y1-refresh.Bottom-P(30));
-                    for(int i=0;i<2;i++){
-                        int top=y1+i*block;
-                        Put(leftText[i+1],x,top,leftW-2*x-P(90),line);
-                        Put(leftText[i+3],leftW-x-P(84),top,P(84),line);
-                        Put(i==0?blur:dark,x-P(8),top+line+P(3),leftW-2*x+P(16),track);
-                    }
-                    Put(rightText[0],x,P(12),rightW-2*x,cap);
-                    int fieldWidth=Math.Max(P(105),Measure("3000",normal)+P(50));
-                    int unitWidth=Math.Max(Measure("ms",normal),Measure("px",normal))+P(6);
-                    for(int i=0;i<fields.Length;i++){
-                        int center=P(51)+row*i+row/2+extra*(i+1)/(fields.Length+1);
-                        int fx=rightW-x-unitWidth-P(9)-fieldWidth;
-                        Put(rightText[1+i*2],x,center-line/2,fx-x-P(8),line);
-                        var v=fields[i];Put(v,fx,center-v.PreferredHeight/2,fieldWidth,v.PreferredHeight);
-                        Put(rightText[2+i*2],v.Right+P(9),center-line/2,unitWidth,line);
-                    }
-                    Put(rightText[9],x,th-P(42),rightW-2*x,P(34));
-                    Put(manageText[0],x,P(12),rightW-2*x,cap);
-                    Put(management.Controls["remember"],x,P(54),rightW-2*x,P(34));
-                    Put(manageText[1],x,P(89),rightW-2*x,P(32));
-                    int split=P(126)+(mh-manageH)/2;
-                    Put(management.Controls["rule"],x,split,rightW-2*x,Math.Max(1,P(1)));
-                    var minimum=management.Controls["minimum"];
-                    int fxMin=rightW-x-unitWidth-P(9)-fieldWidth,cy=split+P(32);
-                    Put(manageText[2],x,cy-line/2,fxMin-x-P(8),line);
-                    Put(minimum,fxMin,cy-minimum.PreferredSize.Height/2,fieldWidth,minimum.PreferredSize.Height);
-                    Put(manageText[3],minimum.Right+P(9),cy-line/2,unitWidth,line);
-                    Put(manageText[4],x,cy+P(20),rightW-2*x,P(32));
-                    Put(loginText[0],x,P(7),leftW-2*x,cap);
-                    Put(start,x,P(46),leftW-2*x,btnH);
-                    Put(login.Controls["mode"],x,start.Bottom+P(6),leftW-2*x,btnH);
-                    Put(loginText[1],x,login.Controls["mode"].Bottom+P(4),leftW-2*x,P(28));
-                }finally{content.ResumeLayout(true);body.ResumeLayout(true);}
-            }finally{busy=false;}
+        public void SelectPage(int n,bool save){
+            slide.Stop();current=n;
+            if(save)Preferences.Save("SettingsPage",n);
+            for(int i=0;i<links.Length;i++){
+                links[i].BackColor=n==i?Color.FromArgb(227,239,255):Color.White;
+                links[i].ForeColor=n==i?blue:ink;
+            }
+            page.SuspendLayout();o.previewBox=null;list=null;Clear(page);
+            TextAt(page,names[n],0,0,210,40,true).Font=title;
+            if(n<4){
+                TextAt(page,"更改自动保存",292,3,115,34);
+                ButtonAt(page,"恢复本页默认",410,2,120).Click+=delegate{ResetPage();};
+            }
+            switch(n){
+                case 0:Background();break;
+                case 1:
+                    Number(60,"松键后等待",o.delay,"Delay22",v=>o.delay=v);
+                    Number(144,"切入时长",o.ms,"Motion21",v=>o.ms=v);
+                    Number(228,"切出时长",o.exitMs,"Exit25",v=>o.exitMs=v);
+                    Number(312,"关闭后重排",o.moveMs,"Reflow29",v=>o.moveMs=v);
+                    TextAt(page,"范围为 0–3000 毫秒，设为 0 可关闭对应效果。",4,411,510,40);break;
+                case 2:
+                    Switch(Card(60,90),"窗口空间记忆","增减窗口时尽量保留其他窗口的位置。",o.remember,"RememberLayout",v=>{o.remember=v;o.ForgetSlots();});
+                    Switch(Card(164,90),"悬停微动效","指针移到窗口上时轻微放大预览。",o.hoverEnabled,"Hover",v=>o.hoverEnabled=v);
+                    Number(268,"最小预览宽度",o.minPreview,"MinPreviewWidth",v=>{o.minPreview=v;o.ForgetSlots();},true);
+                    TextAt(page,"范围为 240–600 像素，超出一屏时可上下滚动。",4,356,522,40);break;
+                case 3:DockPage();break;
+                case 4:
+                    var login=Card(60,130);
+                    TextAt(login,"登录自启动",18,12,470,36,true);
+                    var start=ButtonAt(login,"读取自启动状态…",18,64,494);
+                    start.Click+=delegate{StartupService.ToggleStartup(start);};
+                    StartupService.RefreshStartup(start);
+                    var mode=Card(206,162);
+                    TextAt(mode,RunMode.Elevated?"增强模式 · 管理员":"普通模式",18,10,470,36,true);
+                    TextAt(mode,"切换权限会重启 Glance，保留原有自启动方式。",18,50,490,32);
+                    ButtonAt(mode,RunMode.Elevated?"切换到普通模式":"切换到增强模式（管理员）",18,100,494).Click+=delegate{RunMode.Switch(f);};break;
+                case 5:
+                    var about=Card(60,230);
+                    TextAt(about,"Glance  "+Glance.Version,20,18,465,45,true).Font=title;
+                    TextAt(about,"单按 Win 打开概览，按 Esc 返回原窗口。",20,75,485,38);
+                    TextAt(about,"开源许可  ·  0BSD",20,115,485,38);
+                    ButtonAt(about,"GitHub 项目",20,168,155,true).Click+=delegate{Browse("");};
+                    ButtonAt(about,"问题反馈",190,168,135).Click+=delegate{Browse("/issues");};break;
+            }
+            page.ResumeLayout(true);page.Top=P(save?30:22);
+            if(save){clock.Restart();slide.Start();}
         }
-        public void Dispose(){foreach(var font in new[]{normal,medium,section,title})if(font!=null)font.Dispose();}
+        void Browse(string path){
+            var url="https://github.com/zyuan09/GlanceWin"+path;
+            try{RunMode.DesktopShell().ShellExecute(url,"","","open",1);}catch{MessageBox.Show(f,url);}
+        }
+        void Switch(Panel card,string name,string hint,bool on,string key,Action<bool> update){
+            var toggle=new ToggleSwitch{Text=name,AccessibleName=name,Checked=on,Bounds=Box(18,10,494,34)};
+            toggle.CheckedChanged+=delegate{update(toggle.Checked);Preferences.Save(key,toggle.Checked?1:0);};
+            card.Controls.Add(toggle);TextAt(card,hint,18,46,495,32);
+        }
+        void Number(int y,string name,int value,string key,Action<int> update,bool width=false){
+            var panel=Card(y,70);TextAt(panel,name,18,16,290,38,true);
+            var v=new NumericUpDown{AccessibleName=name,Minimum=width?240:0,Maximum=width?600:3000,Value=value,
+                Increment=width?10:5,TextAlign=HorizontalAlignment.Right,Bounds=Box(329,21,120,32)};
+            panel.Controls.Add(v);TextAt(panel,width?"px":"ms",463,15,50,38);
+            v.ValueChanged+=delegate{update((int)v.Value);Preferences.Save(key,(int)v.Value);};
+            v.TextChanged+=delegate{
+                int k;
+                if(int.TryParse(v.Text,out k)&&k>=v.Minimum&&k<=v.Maximum){
+                    update(k);Preferences.Save(key,k);
+                }
+            };
+        }
+        void Slider(Panel card,int y,string title,int val,string key,Action<int> update,bool size=false){
+            TextAt(card,title,18,y,270,30,true);
+            string suffix=size?" px":"%";
+            var label=TextAt(card,val+suffix,420,y,90,30);label.TextAlign=ContentAlignment.MiddleRight;
+            var bar=new TrackBar{AccessibleName=title,AutoSize=false,Minimum=size?32:0,Maximum=size?72:100,Value=val,
+                TickStyle=TickStyle.None,Bounds=Box(10,y+33,510,32)};
+            card.Controls.Add(bar);
+            bar.ValueChanged+=delegate{label.Text=bar.Value+suffix;update(bar.Value);Preferences.Save(key,bar.Value);};
+        }
+        void Background(){
+            var card=Card(58,435);
+            TextAt(card,"当前壁纸",18,10,240,38,true);
+            ButtonAt(card,"刷新壁纸",400,10,112).Click+=delegate{o.Warm();};
+            var preview=o.previewBox=new Swatch{Bounds=Box(18,57,494,207),BackColor=o.BackColor};
+            card.Controls.Add(preview);
+            preview.Paint+=delegate(object sender,PaintEventArgs e){
+                var area=Screen.FromControl(f).Bounds;Surface wall;
+                if(!o.walls.TryGetValue(area,out wall)){
+                    TextRenderer.DrawText(e.Graphics,"壁纸加载中，可点击刷新",normal,preview.ClientRectangle,Color.White,
+                        TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);return;
+                }
+                var box=Fit(preview.ClientRectangle,area.Size);
+                e.Graphics.Clear(Color.FromArgb(235,240,247));
+                PaintGlass(e.Graphics,wall,area.Size,new Rectangle(Point.Empty,area.Size),box.Location,o.frost,o.shadePercent,box.Size);
+            };
+            Slider(card,277,"毛玻璃强度",o.frost,"Frost26",v=>{o.frost=v;o.DropScene();preview.Invalidate();});
+            Slider(card,352,"背景暗度",o.shadePercent,"Shade26",v=>{o.shadePercent=v;o.DropScene();preview.Invalidate();});
+        }
+        void ResetPage(){
+            foreach(Control panel in page.Controls)foreach(Control c in panel.Controls){
+                var bar=c as TrackBar;var number=c as NumericUpDown;var toggle=c as ToggleSwitch;
+                if(toggle!=null)toggle.Checked=true;
+                if(bar!=null)bar.Value=current==3?48:bar.AccessibleName=="毛玻璃强度"?DefaultFrost:DefaultShade;
+                if(number!=null)number.Value=current==2?360:number.AccessibleName=="松键后等待"?0:number.AccessibleName=="切入时长"?240:number.AccessibleName=="切出时长"?220:200;
+            }
+        }
+        public void Dispose(){o.AppsChanged-=ReloadList;slide.Dispose();foreach(var font in fonts)font.Dispose();}
     }
-
-
     public void Options(){
         if(preferences!=null&&!preferences.IsDisposed){
             if(preferences.WindowState==FormWindowState.Minimized)preferences.WindowState=FormWindowState.Normal;
@@ -236,99 +271,13 @@ internal sealed partial class Overview {
         }
         if(Visible)Dismiss(IntPtr.Zero);
         delayTimer.Stop();
-        var f=new SettingsWindow{Text="Glance 设置",FormBorderStyle=FormBorderStyle.Sizable,
-            StartPosition=FormStartPosition.Manual,MaximizeBox=true,BackColor=Color.FromArgb(241,245,250),
-            ClientSize=new Size(748,540),AutoScaleMode=AutoScaleMode.None};
+        var f=new SettingsWindow{Text="Glance 设置",StartPosition=FormStartPosition.Manual,
+            BackColor=Color.FromArgb(242,246,251),AutoScaleMode=AutoScaleMode.None,KeyPreview=true};
         preferences=f;
-        f.SuspendLayout();
-
         var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);f.Icon=icon;
-        var logo=new PictureBox{Image=icon.ToBitmap(),Bounds=new Rectangle(24,20,34,34),SizeMode=PictureBoxSizeMode.Zoom};
-        f.Controls.Add(logo);
-        var brand=Caption(f,"Glance",69,13,135,44);
-        var version=Caption(f,Glance.Version,179,20,60,34);
-        var status=Caption(f,"●  运行中",574,18,149,34,true);status.TextAlign=ContentAlignment.MiddleRight;status.ForeColor=Color.FromArgb(15,127,90);
-        var left=new Panel{Bounds=new Rectangle(24,74,380,388),BackColor=Color.White};
-        var right=new Panel{Bounds=new Rectangle(420,74,304,230),BackColor=Color.White};
-        var management=new Panel{BackColor=Color.White};
-        var login=new Panel{Bounds=new Rectangle(420,320,304,142),BackColor=Color.White};
-        f.Controls.AddRange(new Control[]{left,right,management,login});
-        Caption(left,"概览背景",18,12,178,32,true);
-        var refresh=ActionButton(left,"刷新壁纸",264,12,98);
-        refresh.Click+=delegate{Warm();};
-        var preview=new Swatch{Bounds=new Rectangle(18,58,344,148),BackColor=BackColor};
-        left.Controls.Add(preview);previewBox=preview;
-        Caption(left,"毛玻璃强度",18,220,190,26);
-        Caption(left,"背景暗度",18,298,190,26);
-        var av=Caption(left,"",270,220,92,26,true);var bv=Caption(left,"",270,298,92,26,true);
-        av.TextAlign=bv.TextAlign=ContentAlignment.MiddleRight;
-        var blur=new TrackBar{AccessibleName="毛玻璃强度",Minimum=0,Maximum=100,TickFrequency=10,LargeChange=5,Value=frost,Bounds=new Rectangle(10,249,360,42)};
-        var darkness=new TrackBar{AccessibleName="背景暗度",Minimum=0,Maximum=100,TickFrequency=10,LargeChange=5,Value=shadePercent,Bounds=new Rectangle(10,327,360,42)};
-        left.Controls.AddRange(new Control[]{blur,darkness});
-        EventHandler change=delegate{av.Text=blur.Value+"%";bv.Text=darkness.Value+"%";preview.Invalidate();};
-        blur.ValueChanged+=change;darkness.ValueChanged+=change;
-        preview.Paint+=delegate(object sender,PaintEventArgs e){
-            Rectangle area=Screen.FromControl(f).Bounds;
-            Surface wall;
-            if(!walls.TryGetValue(area,out wall)){
-                TextRenderer.DrawText(e.Graphics,"壁纸加载中，可点击刷新",f.Font,preview.ClientRectangle,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);return;
-            }
-            var box=Fit(preview.ClientRectangle,area.Size);
-            e.Graphics.Clear(Color.FromArgb(235,240,247));
-            PaintGlass(e.Graphics,wall,area.Size,new Rectangle(Point.Empty,area.Size),box.Location,blur.Value,darkness.Value,box.Size);
-        };
-        f.Move+=delegate{preview.Invalidate();};
-        Caption(right,"切换动画",20,12,254,32,true);
-        var wait=Millis(right,"松键后等待",46,delay);
-        var duration=Millis(right,"切入时长",84,ms);
-        var outgoing=Millis(right,"切出时长",122,exitMs);
-        var moveTime=Millis(right,"关闭后重排",160,moveMs);
-        Caption(right,"0–3000 ms，填 0 关闭对应效果",20,206,290,30);
-        Caption(management,"窗口管理",20,12,254,32,true);
-        var memory=new ToggleSwitch{Name="remember",Text="窗口空间记忆",Checked=remember};
-        management.Controls.Add(memory);
-        Caption(management,"增减窗口时，尽量保留其他窗口的位置。",20,90,300,32);
-        management.Controls.Add(new Panel{Name="rule",BackColor=Color.FromArgb(225,231,239)});
-        var minimum=Millis(management,"最小预览宽度",142,minPreview,"px");
-        minimum.Name="minimum";minimum.Minimum=240;minimum.Maximum=600;minimum.Increment=10;
-        Caption(management,"240–600 px，超出一屏时可上下滚动。",20,180,276,32);
-        Caption(login,"启动与运行",20,12,260,32,true);
-        var start=ActionButton(login,"读取自启动状态…",20,50,264);start.Enabled=false;
-        bool elevated=RunMode.Elevated;
-        var mode=ActionButton(login,elevated?"切换到普通模式":"切换到增强模式（管理员）",20,92,264);
-        mode.Name="mode";
-        Caption(login,elevated?"增强模式 · 切换权限不改变自启动":"普通模式 · 切换权限不改变自启动",20,138,276,42);
-        mode.Click+=delegate{RunMode.Switch(f);};
-        start.Click+=delegate{StartupService.ToggleStartup(start);};
-        f.Shown+=delegate{f.BeginInvoke(new Action(delegate{if(!f.IsDisposed)StartupService.RefreshStartup(start);}));};
-        var exit=ActionButton(f,"退出 Glance",24,483,128);
-        exit.ForeColor=sub;
-        var reset=ActionButton(f,"恢复默认",394,483,100);
-        reset.Click+=delegate{memory.Checked=true;minimum.Value=360;wait.Value=0;duration.Value=240;outgoing.Value=220;moveTime.Value=200;blur.Value=DefaultFrost;darkness.Value=DefaultShade;};
-        var cancel=ActionButton(f,"取消",504,483,92);
-        var save=ActionButton(f,"保存设置",606,483,118,true);
-        save.Click+=delegate{
-            if(remember!=memory.Checked||minPreview!=(int)minimum.Value)ForgetSlots();
-            remember=memory.Checked;Preferences.Save("RememberLayout",remember?1:0);
-            minPreview=(int)minimum.Value;Preferences.Save("MinPreviewWidth",minPreview);delay=(int)wait.Value;ms=(int)duration.Value;exitMs=(int)outgoing.Value;moveMs=(int)moveTime.Value;Preferences.Save("Reflow29",moveMs);
-            frost=blur.Value;shadePercent=darkness.Value;
-            Preferences.Save("Delay22",delay);Preferences.Save("Motion21",ms);Preferences.Save("Exit25",exitMs);
-            Preferences.Save("Frost26",frost);Preferences.Save("Shade26",shadePercent);
-            DropScene();f.Close();
-        };
-        exit.Click+=delegate{f.Close();Application.ExitThread();};
-        cancel.Click+=delegate{f.Close();};f.CancelButton=cancel;f.AcceptButton=save;
-        var layout=new SettingsLayout(f,left,right,login,management,logo,brand,version,status,exit,reset,cancel,save,refresh,start,preview,blur,darkness);
-        f.Tag=layout;
-        f.Disposed+=delegate{layout.Dispose();};
-        f.FormClosed+=delegate{previewBox=null;preferences=null;logo.Image.Dispose();icon.Dispose();};
-        change(null,EventArgs.Empty);
-        f.ResumeLayout(true);f.Show();f.Activate();
+        var layout=new SettingsLayout(this,f);f.Tag=layout;
+        f.KeyDown+=delegate(object s,KeyEventArgs e){if(e.KeyCode==Keys.Escape)f.Close();};
+        f.Disposed+=delegate{layout.Dispose();previewBox=null;preferences=null;icon.Dispose();};
+        f.Show();f.Activate();
     }
-
 }
-
-
-
-
-

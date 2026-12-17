@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Collections;
 using System.Reflection;
@@ -13,6 +13,13 @@ class FlowTest{
  static void Frame(){System.Threading.Thread.Sleep(205);Call("Frame");}
  static void Wheel(int delta){Call("OnMouseWheel",new MouseEventArgs(MouseButtons.None,0,0,0,delta));}
  [STAThread]static void Main(){
+ var window=new Size(1574,1035);
+ Check(Overview.BadPreview(new Size(106,106),window),"icon-sized DWM");
+ Check(Overview.BadPreview(Size.Empty,window),"missing DWM");
+ Check(!Overview.BadPreview(window,window)&&!Overview.BadPreview(new Size(106,106),new Size(120,120)),"keep real previews");
+ Check(Overview.IconBounds(new Rectangle(10,20,480,320))==new Rectangle(226,156,48,48),"centered icon");
+ Check(Overview.IconBounds(new Rectangle(0,0,20,30))==new Rectangle(0,5,20,20),"icon fits small tile");
+ Console.WriteLine("DWM and icon fallback checks passed");
  int runs=0;
  var rng=new Random(122);
  foreach(int n in new[]{0,1,2,3,6,10,12,13,16,20,24,25,32,54,100})
@@ -47,7 +54,15 @@ class FlowTest{
  Check((int)Get(o,"scrollY")==(int)Get(o,"scrollLimit"),"bottom");
  var rect=(Rectangle)Get(tiles[34],"cell");
  Check((int)Call("Hit",new Point(rect.X+4,rect.Y+4))==34,"hit");
- tiles.RemoveAt(34);Call("Rearrange");Check((int)Get(o,"scrollY")<=(int)Get(o,"scrollLimit"),"reflow");
+ Set(o,"entryWindow",tiles[34]);
+ Check(((Rectangle)Get(tiles[34],"content")).Top>=o.Height,"focus below first screen");
+ foreach(int duration in new[]{0,240}){
+     Set(o,"ms",duration);Call("LayoutPage",true);
+     Check((int)Get(o,"scrollY")==0&&(int)Get(o,"scrollGoal")==0,"open at top with focus below");
+     Wheel(-24000);Frame();
+ }
+ int oldY=(int)Get(o,"scrollY");
+ tiles.RemoveAt(34);Call("Rearrange");Check((int)Get(o,"scrollY")==Math.Min(oldY,(int)Get(o,"scrollLimit")),"reflow");
  Call("Pick",0,true);Frame();Check((int)Get(o,"scrollY")<100,"keyboard up");
  Call("Pick",33,true);Frame();Check(((Rectangle)Get(tiles[33],"cell")).Bottom<=o.Height,"keyboard down");
  Wheel(24000);Frame();Check((int)Get(o,"scrollY")==0,"top");

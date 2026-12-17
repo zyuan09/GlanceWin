@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System;
@@ -7,11 +7,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.1.1")]
 [assembly: System.Reflection.AssemblyTitle("Glance")]
 [assembly: System.Reflection.AssemblyProduct("Glance")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.1.0")]
 
 internal static class Glance {
     internal static readonly string Version=typeof(Glance).Assembly.GetName().Version.ToString(3);
@@ -66,7 +66,7 @@ internal static class Glance {
             
             string mode=RunMode.Elevated?"管理员权限":"普通权限";
             menu.MenuItems.Add("Glance "+Version+" · "+mode).Enabled=false;
-            var windowHandle=overview.Handle;overview.Warm();
+            var windowHandle=overview.Handle;overview.UpdateTrayTracking();overview.Warm();
             menu.MenuItems.Add("打开设置",delegate{overview.Options();});
             var listener=ThreadPool.RegisterWaitForSingleObject(signal,delegate(object state,bool timedOut){
                 try{overview.BeginInvoke(new Action(overview.Options));}catch(InvalidOperationException){}

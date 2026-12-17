@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System;
@@ -46,9 +46,20 @@ internal sealed partial class Overview {
     void DrawUnavailable(Graphics g,Rectangle r){
         for(int i=first;i<end;i++){
             Tile t=tiles[i];
-            if(t.thumb!=IntPtr.Zero||!r.IntersectsWith(t.cell))continue;
-            int d=Math.Min(48,Math.Min(t.cell.Width,t.cell.Height));
-            g.DrawIcon(SystemIcons.Application,new Rectangle(t.cell.X+(t.cell.Width-d)/2,t.cell.Y+(t.cell.Height-d)/2,d,d));
+            if(!t.fallback||!t.onscreen||t.alpha==0)continue;
+            var rect=Drawn(t);
+            if(!r.IntersectsWith(rect))continue;
+            var box=IconBounds(rect);
+            if(t.picture==null){
+                if(t.iconLoaded&&t.alpha==255&&reveal>=1)g.DrawIcon(SystemIcons.Application,box);
+                continue;
+            }
+
+            if(t.alpha==255)g.DrawImage(t.picture,box);
+            else using(var attrs=new System.Drawing.Imaging.ImageAttributes()){
+                attrs.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix{Matrix33=t.alpha/255f});
+                g.DrawImage(t.picture,box,0,0,t.picture.Width,t.picture.Height,GraphicsUnit.Pixel,attrs);
+            }
         }
     }
     int BorderWidth {get{return Math.Max(2,pad/5);}}

@@ -30,8 +30,9 @@ internal sealed partial class Overview {
     }
     Rectangle[] RememberSlots(Rectangle[] normal,Size[] sizes){
         if(!remember||tiles.Count==0){ForgetSlots();return normal;}
-        if(rememberedScreen!=Bounds||rememberedMin!=layoutMin)ForgetSlots();
-        rememberedScreen=Bounds;rememberedMin=layoutMin;
+        var viewport=new Rectangle(Left,Top,Width,ViewHeight);
+        if(rememberedScreen!=viewport||rememberedMin!=layoutMin)ForgetSlots();
+        rememberedScreen=viewport;rememberedMin=layoutMin;
         int n=tiles.Count,matched=0;
         var old=new Rectangle[n];
         var free=new List<Rectangle>(vacancies);

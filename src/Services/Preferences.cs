@@ -8,7 +8,11 @@ using System.Threading;
 using System.Windows.Forms;
 
 internal static class Preferences {
+    #if GLANCE_TEST
+    internal static readonly string Path=@"Software\GlanceTest-"+Guid.NewGuid().ToString("N");
+    #else
     internal const string Path=@"Software\Glance";
+    #endif
     internal static readonly string[] Keys={
         "RememberLayout","MinPreviewWidth","Frost26","Shade26","Reflow29","Motion21","Exit25","Delay22"
     };

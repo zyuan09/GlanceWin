@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System;
@@ -18,19 +18,19 @@ internal sealed partial class Overview {
         foreach(Tile t in tiles)t.lift=t.liftFrom=0;
     }
     void HoverTo(Tile target){
-        if(target==hovered)return;
+        if(!hoverEnabled)target=null;if(target==hovered)return;
         hovered=target;shadeFrom=shade;
         foreach(Tile t in tiles)t.liftFrom=t.lift;
         hoverClock.Restart();hoverTimer.Start();
     }
-    Rectangle Drawn(Tile t){return t.thumb!=IntPtr.Zero&&!t.current.IsEmpty?t.current:t.cell;}
+    Rectangle Drawn(Tile t){return t.Ready&&!t.current.IsEmpty?t.current:t.cell;}
     void HoverFrame(double elapsed){
         if(entering||exiting||moving||scrolling||leaving){ClearHover();return;}
         double x=Math.Min(1,elapsed/120);
         double f=x*x*(3-2*x);
         shade=shadeFrom+((hovered==null?0:1)-shadeFrom)*f;
         foreach(Tile t in tiles){
-            if(t.thumb==IntPtr.Zero)continue;
+            if(!t.Ready)continue;
             t.lift=t.liftFrom+((t==hovered?1:0)-t.liftFrom)*f;
             Rectangle b=t.preview;
             double scale=Math.Min(.013,Math.Max(1,pad-4)/(double)Math.Max(1,Math.Max(b.Width,b.Height)));
@@ -38,9 +38,7 @@ internal sealed partial class Overview {
             byte opacity=(byte)Math.Round(255-18*shade*(1-t.lift));
             if(t.current==b&&t.alpha==opacity)continue;
             if(t.current!=b){InvalidateBorder(t.current);InvalidateBorder(b);}
-            t.current=b;t.alpha=opacity;
-            var props=new Props{flags=13,dest=new Rect(b),opacity=opacity,visible=1};
-            if(DwmUpdateThumbnailProperties(t.thumb,ref props)!=0){t.Release();Invalidate(t.cell);}
+            PresentPreview(t,b,opacity);
         }
         if(x>=1){hoverTimer.Stop();hoverClock.Stop();}
     }
@@ -50,7 +48,7 @@ internal sealed partial class Overview {
         }
     }
     int FirstVisible(){
-        for(int i=0;i<tiles.Count;i++)if(tiles[i].cell.Top>=0&&tiles[i].cell.Top<Height)return i;
+        for(int i=0;i<tiles.Count;i++)if(tiles[i].cell.Top>=0&&tiles[i].cell.Top<ViewHeight)return i;
         return 0;
     }
     void Pick(int n,bool keyboard=true){
@@ -58,9 +56,9 @@ internal sealed partial class Overview {
         bool active=n>=0;
         if(active&&keyboard){
             Rectangle c=tiles[n].content;
-            int edge=Math.Min(pad,(Height-c.Height)/2);
+            int edge=Math.Min(pad,(ViewHeight-c.Height)/2);
             if(c.Top<scrollGoal+edge)ScrollTo(c.Top-edge);
-            else if(c.Bottom>scrollGoal+Height-edge)ScrollTo(c.Bottom-Height+edge);
+            else if(c.Bottom>scrollGoal+ViewHeight-edge)ScrollTo(c.Bottom-ViewHeight+edge);
         }
         if(!entering&&!exiting&&!scrolling&&!moving)HoverTo(active&&!keyboard?tiles[n]:null);
         if(active==selected && (!active||index==n))return;
@@ -104,15 +102,18 @@ internal sealed partial class Overview {
         last=now;int hover=Hit(e.Location);Pick(hover,false);HoverClose(hover);
     }
     protected override void OnMouseDown(MouseEventArgs e){
-        int n=Hit(e.Location);
+        if(DockClicking)return;
+        int n=Hit(e.Location);if(n>=0&&e.Button==MouseButtons.Right){AppMenu(tiles[n]);return;}
         ReturnTo(n>=0&&e.Button==MouseButtons.Left?tiles[n].hwnd:previous);
     }
     protected override void OnMouseWheel(MouseEventArgs e){
+        if(strip!=null&&strip.RectangleToScreen(strip.ClientRectangle).Contains(Cursor.Position)&&strip.ScrollDock(e.Delta))return;
         if(exiting||reverse||scrollLimit==0||e.Delta==0)return;
         Pick(-1);HideBadge();
         ScrollTo(scrollGoal-(int)Math.Round(e.Delta*Height/480.0));
     }
     protected override bool ProcessCmdKey(ref Message m,Keys key){
+        if(DockClicking){if(key==Keys.Escape)Dismiss(IntPtr.Zero);return true;}
         int n=tiles.Count;
         if(exiting){if(key==Keys.Escape){reverse=false;destination=previous;}return true;}
         if(key==Keys.Escape){ReturnTo(previous);return true;}
@@ -127,8 +128,8 @@ internal sealed partial class Overview {
             case Keys.Down:MoveTo(0,1);break;
             case Keys.Home:Pick(0);break;
             case Keys.End:Pick(n-1);break;
-            case Keys.PageUp:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal-Height*4/5);}break;
-            case Keys.PageDown:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal+Height*4/5);}break;
+            case Keys.PageUp:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal-ViewHeight*4/5);}break;
+            case Keys.PageDown:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal+ViewHeight*4/5);}break;
             default:return base.ProcessCmdKey(ref m,key);
         }
         return true;

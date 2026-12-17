@@ -9,7 +9,7 @@ class CheckLayout{
  static int errors,total;
  static void Validate(Control c){
     foreach(Control item in c.Controls){
-        if(item is NumericUpDown){continue;}
+        if(item is NumericUpDown||item is ListView){continue;}
         if(item is Button||item is CheckBox||item is Label){
             total++;
             var size=TextRenderer.MeasureText(item.Text,item.Font,new Size(item.Width-2,300),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
@@ -32,30 +32,23 @@ class CheckLayout{
    o.Options();Console.WriteLine("shown");Application.DoEvents();Console.WriteLine("ready");
    var f=(Form)Get(o,"preferences");var layout=f.Tag;
    var adjust=layout.GetType().GetMethod("Adjust",F);
-   var start=(Button)Get(layout,"start");
-   start.Text=StartupService.Label("other",null,false);
+   var select=layout.GetType().GetMethod("SelectPage",F);
    foreach(int dpi in new[]{96,120,144,168,192}){
-      Console.WriteLine(dpi);adjust.Invoke(layout,new object[]{dpi,false});
-      foreach(int w in new[]{852,786,685,430}){
-         Console.WriteLine(w);f.ClientSize=new Size(w*dpi/96,(w==852?720:500)*dpi/96);Application.DoEvents();Console.WriteLine("resized");Validate(f);
-         var body=(Panel)Get(layout,"body");
-         if(w==430&&!body.VerticalScroll.Visible)Console.WriteLine("scroll missing "+dpi);
-         if((dpi==96||dpi==144)&&(w==852||w==430)){
-           using(var bmp=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save("bin/glance-ui"+dpi+"-"+w+".png");}
+      adjust.Invoke(layout,new object[]{dpi,false});
+      f.ClientSize=new Size(774*dpi/96,542*dpi/96);
+      for(int n=0;n<6;n++){
+         select.Invoke(layout,new object[]{n,false});
+         Application.DoEvents();Validate(f);
+         if(dpi==96){
+           using(var bmp=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save("bin/page"+n+".png");}
          }
       }
+      f.ClientSize=new Size(430,320);Application.DoEvents();
+      var body=(Panel)Get(layout,"body");
+      if(!body.VerticalScroll.Visible||!body.HorizontalScroll.Visible)throw new Exception("scroll missing");
    }
    f.Close();if(errors!=0)Environment.ExitCode=1;Console.WriteLine("Total labels/buttons "+total+" warnings="+errors);
  }
- }catch(Exception e){Console.WriteLine(e.GetBaseException().GetType().Name+" "+e.GetBaseException().Message);Environment.ExitCode=1;}
+ }catch(Exception e){Console.WriteLine(e.GetBaseException().Message+" "+e.GetBaseException().StackTrace);Environment.ExitCode=1;}
  }
 }
-
-
-
-
-
-
-
-
-

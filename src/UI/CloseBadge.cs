@@ -100,7 +100,6 @@ internal sealed partial class Overview {
             if(n>=0){
                 tiles[n].Release();tiles.RemoveAt(n);
                 index=Math.Max(0,Math.Min(first,tiles.Count-1));selected=false;
-                if(tiles.Count==0){ForgetSlots();Dismiss(IntPtr.Zero);return;}
                 Rearrange();
             }
             return;

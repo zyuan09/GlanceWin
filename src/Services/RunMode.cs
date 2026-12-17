@@ -48,7 +48,7 @@ internal static class RunMode {
         bool admin=!Elevated;
         string nonce=Guid.NewGuid().ToString("N");
         string args="--switch "+Sid+(admin?" admin ":" standard ")+nonce;
-        if(MessageBox.Show(owner,"切换权限会重启 Glance。请先保存设置。登录自启动方式保持不变。继续吗？",
+        if(MessageBox.Show(owner,"切换权限会重启 Glance。设置已自动保存。登录自启动方式保持不变。继续吗？",
             "Glance",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
         try{
             if(!LaunchPeer(admin,args,nonce))throw new InvalidOperationException("新进程未能以当前账户和指定权限启动。");

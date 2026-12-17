@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System;
@@ -155,42 +155,37 @@ internal sealed partial class Overview {
         first=0;end=tiles.Count;
         Size[] sizes=new Size[end];PointF[] centers=new PointF[end];
         for(int i=end-1;i>=0;i--){
-            Tile t=tiles[i];Size s;
-            if((t.thumb==IntPtr.Zero&&DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb)!=0)||DwmQueryThumbnailSourceSize(t.thumb,out s)!=0||s.Width<=0||s.Height<=0){
-                t.Release();s=new Size(960,600);
-            }
-            sizes[i]=s;
+            Tile t=tiles[i];sizes[i]=PreviewSize(t);
             centers[i]=new PointF(Math.Max(0,Math.Min(1,(t.center.X-Left)/(float)Width)),
                                   Math.Max(0,Math.Min(1,(t.center.Y-Top)/(float)Height)));
         }
         int top=Math.Max(2*pad,Height/18);
-        var cells=CachedLayout(new Rectangle(margin,top,Width-2*margin,Height-2*top),sizes,centers,2*pad);
+        var cells=CachedLayout(new Rectangle(margin,top,Width-2*margin,ViewHeight-2*top),sizes,centers,2*pad);
         cells=RememberSlots(cells,sizes);
         scrollLimit=0;
         for(int i=0;i<end;i++){
             Tile t=tiles[i];t.content=Fit(cells[i],sizes[i]);
-            scrollLimit=Math.Max(scrollLimit,t.content.Bottom+top-Height);
+            scrollLimit=Math.Max(scrollLimit,t.content.Bottom+top-ViewHeight);
         }
         if(!tiles.Contains(entryWindow))entryWindow=null;
-        scrollY=scrollGoal=reflow?Math.Min(scrollY,scrollLimit):
-            EntryOffset(entryWindow==null?Rectangle.Empty:entryWindow.content,Height,scrollLimit);
+        scrollY=scrollGoal=reflow?Math.Min(scrollY,scrollLimit):0;
         foreach(Tile t in tiles){
-            t.enteringOffscreen=animate&&ms>0&&t==entryBackground&&t.thumb!=IntPtr.Zero&&
+            t.enteringOffscreen=animate&&ms>0&&(t==entryBackground||t==entryWindow)&&t.thumb!=IntPtr.Zero&&
                 (t.content.Bottom<=scrollY||t.content.Top>=scrollY+Height);
             if(t.enteringOffscreen){
                 t.cell=t.content;t.cell.Offset(0,-scrollY);
                 t.preview=t.cell;
                 t.preview.Y=t.cell.Top<0?-t.cell.Height:Height;
             }else PositionTile(t);
-            if(t.thumb!=IntPtr.Zero)SetOrigin(t);
+            if(t.Ready)SetOrigin(t);
         }
-        Rectangle focus=entryWindow!=null&&entryWindow.local&&entryWindow.thumb!=IntPtr.Zero?
+        Rectangle focus=entryWindow!=null&&entryWindow.local&&entryWindow.Ready?
             Rectangle.Intersect(entryWindow.origin,ClientRectangle):ClientRectangle;
         anchor=new PointF(focus.Left+focus.Width*.5f,focus.Top+focus.Height*.5f);
         // A hidden window should emerge at its preview, not expand from behind the active one.
-        if(!reflow&&entryWindow!=null&&entryWindow.local&&entryWindow.thumb!=IntPtr.Zero){
+        if(!reflow&&entryWindow!=null&&entryWindow.local&&entryWindow.Ready){
             foreach(Tile t in tiles){
-                if(t==entryWindow||!t.local||t.thumb==IntPtr.Zero)continue;
+                if(t==entryWindow||!t.local||!t.Ready)continue;
                 if(Covered(entryWindow.origin,t.origin,ClientRectangle))PreviewOrigin(t);
             }
         }
@@ -200,10 +195,11 @@ internal sealed partial class Overview {
     }
     void PositionTile(Tile t){
         t.cell=t.content;t.cell.Offset(0,-scrollY);t.preview=t.cell;
-        if(t.cell.Bottom<=0||t.cell.Top>=Height){
-            t.Release();t.current=Rectangle.Empty;
+        t.onscreen=t.cell.Bottom>0&&t.cell.Top<Height;
+        if(!t.onscreen){
+            t.ReleaseThumb();t.current=Rectangle.Empty;
         }else if(t.thumb==IntPtr.Zero){
-            DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb);
+            if(t.fallback||DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb)!=0)StartFallback(t);
         }
     }
 }
