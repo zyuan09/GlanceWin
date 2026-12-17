@@ -104,7 +104,8 @@ internal sealed partial class Overview {
     protected override void OnMouseDown(MouseEventArgs e){
         if(DockClicking)return;
         int n=Hit(e.Location);if(n>=0&&e.Button==MouseButtons.Right){AppMenu(tiles[n]);return;}
-        ReturnTo(n>=0&&e.Button==MouseButtons.Left?tiles[n].hwnd:previous);
+        if(n>=0&&e.Button==MouseButtons.Left)ReturnTo(tiles[n].hwnd);
+        else CancelOverview();
     }
     protected override void OnMouseWheel(MouseEventArgs e){
         if(strip!=null&&strip.RectangleToScreen(strip.ClientRectangle).Contains(Cursor.Position)&&strip.ScrollDock(e.Delta))return;
@@ -115,8 +116,8 @@ internal sealed partial class Overview {
     protected override bool ProcessCmdKey(ref Message m,Keys key){
         if(DockClicking){if(key==Keys.Escape)Dismiss(IntPtr.Zero);return true;}
         int n=tiles.Count;
-        if(exiting){if(key==Keys.Escape){reverse=false;destination=previous;}return true;}
-        if(key==Keys.Escape){ReturnTo(previous);return true;}
+        if(key==Keys.Escape){CancelOverview();return true;}
+        if(exiting)return true;
         if(n==0)return base.ProcessCmdKey(ref m,key);
         switch(key){
             case Keys.Enter:case Keys.Space:if(selected)ReturnTo(tiles[index].hwnd);else {int under=Hit(PointToClient(Cursor.Position));if(under>=0)ReturnTo(tiles[under].hwnd);else Pick(FirstVisible());}break;

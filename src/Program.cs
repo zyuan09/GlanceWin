@@ -7,11 +7,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("1.1.1")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.1.2")]
 [assembly: System.Reflection.AssemblyTitle("Glance")]
 [assembly: System.Reflection.AssemblyProduct("Glance")]
-[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.2.0")]
 
 internal static class Glance {
     internal static readonly string Version=typeof(Glance).Assembly.GetName().Version.ToString(3);

@@ -187,11 +187,16 @@ internal sealed partial class Overview {
         }
         if(entryWindow!=null&&entryWindow.Ready)EntryFrame(entryWindow,lead,span);
     }
-    void EntryFrame(Tile t,double time,double span=1){
+    // Cancellation follows the same curve back from the actual on-screen rectangle.
+    Rectangle EntryPose(Tile t,Rectangle preview,byte opacity,double time,double span,out byte alpha){
         double fade=t.local?1:Ease(Math.Max(0,(time/span-.18)/.82));
-        Rectangle b=time>=span?t.preview:t.local?Anchored(t.origin,t.preview,anchor,time,t==entryWindow,span):
-            Interpolate(t.origin,t.preview,fade);
-        byte alpha=(byte)Math.Round(255*fade);
+        alpha=(byte)Math.Round(opacity*fade);
+        return time>=span?preview:t.local?Anchored(t.origin,preview,anchor,time,t==entryWindow,span):
+            Interpolate(t.origin,preview,fade);
+    }
+    void EntryFrame(Tile t,double time,double span=1){
+        byte alpha;
+        Rectangle b=EntryPose(t,t.preview,255,time,span,out alpha);
         if(time>0&&t.current==b&&t.alpha==alpha)return;
         PresentPreview(t,b,alpha);
     }
@@ -220,24 +225,49 @@ internal sealed partial class Overview {
         if(rect.Width<=0||rect.Height<=0||!rect.IntersectsWith(Bounds))return;
         rect.Offset(-Left,-Top);t.origin=rect;t.local=true;
     }
-    void ReturnTo(IntPtr target){
+    enum ExitKind { Select, Cancel, Dock }
+    ExitKind exitKind;
+    Rectangle targetBounds;
+    bool targetLocal;
+    // Background windows keep their centres and disappear early. Dock launches
+    // have no target in the grid, so all previews fade without changing size.
+    internal static Rectangle BackgroundExit(Rectangle start,byte alpha,double x,int duration,bool dock,out byte opacity){
+        double phase=dock?x:Math.Min(1,x*duration/Math.Max(.45,Math.Min(120,duration*.45)));
+        double fade=phase*phase*(3-2*phase);
+        opacity=(byte)Math.Round(alpha*(1-fade));
+        if(dock)return start;
+        int dx=(int)Math.Round(start.Width*.025*fade);
+        int dy=(int)Math.Round(start.Height*.025*fade);
+        return Rectangle.Inflate(start,-dx,-dy);
+    }
+    void CancelOverview(){ReturnTo(previous,ExitKind.Cancel);}
+    void ReturnTo(IntPtr target,ExitKind kind=ExitKind.Select){
         if(!Visible||leaving)return;
         if(exiting){
-            if(target==destination){reverse=false;return;}
+            if(target==destination&&kind==exitKind){reverse=false;return;}
             exiting=false;
         }
-        if(!DockClicking&&entering&&target==previous&&exitMs>0){tickTime=watch.Elapsed.TotalMilliseconds;reverse=true;return;}
+        if(kind==ExitKind.Cancel&&entering&&exitMs>0){tickTime=watch.Elapsed.TotalMilliseconds;reverse=true;return;}
         if(exitMs==0||(end==first&&!DockClicking)){Dismiss(target);return;}
         ClearHover();entering=false;scrolling=false;moving=false;HideBadge();StopChecking();destination=target;
-        exiting=true;selected=false;maintenance.Stop();
+        exitKind=kind;exiting=true;selected=false;maintenance.Stop();
         ResetPlayback();initialGlass=reveal;
         exitSpan=DockClicking?Math.Min(220,exitMs):Math.Max(1,(int)Math.Round(exitMs*(.4+.6*progress)));
         for(int i=first;i<end;i++){
             Tile t=tiles[i];
             t.from=t.current;t.startAlpha=t.alpha;
-            if(!t.Ready)continue;SetReturnPosition(t);
-            // Last registered DWM thumbnail stays above the others while they converge.
-            if(t.hwnd==target&&t.thumb!=IntPtr.Zero&&end>1){
+            if(!t.Ready)continue;
+            if(kind==ExitKind.Cancel){
+                if(t.origin.IsEmpty)SetOrigin(t);
+                else if(!t.local)PreviewOrigin(t);
+            }
+            if(kind!=ExitKind.Select||t.hwnd!=target)continue;
+            // Keep the entry trajectory intact if this exit is reversed.
+            var origin=t.origin;bool local=t.local;
+            SetReturnPosition(t);targetBounds=t.origin;targetLocal=t.local;
+            t.origin=origin;t.local=local;
+            // The last registered DWM thumbnail stays above the fading previews.
+            if(t.thumb!=IntPtr.Zero&&end>1){
                 IntPtr front;
                 if(DwmRegisterThumbnail(Handle,t.hwnd,out front)==0){
                     var p=new Props{flags=13,dest=new Rect(t.from),opacity=t.startAlpha,visible=1};
@@ -261,15 +291,21 @@ internal sealed partial class Overview {
         double x=playhead/exitSpan;
         if(DockClicking)strip.SetClickTime(x);
         double f=Ease(x);
-        reveal=initialGlass*(1-x*x*(3-2*x));
+        double span=EntrySpan(),remaining=(1-x)*span;
+        double glass=exitKind==ExitKind.Cancel?Math.Min(1,remaining):1-x;
+        reveal=initialGlass*glass*glass*(3-2*glass);
         for(int i=end-1;i>=first;i--){
             var t=tiles[i];if(!t.Ready)continue;
-            bool front=t.hwnd==destination;
-            double move=front?f:x*x*(3-2*x);
-            var b=Interpolate(t.from,t.origin,move);
-            double a=t.local?t.startAlpha+(255-t.startAlpha)*f:t.startAlpha*(1-f);
-            if(!front&&t.local)a*=1-.4*Math.Sin(x*Math.PI);
-            byte nextAlpha=(byte)Math.Max(0,Math.Min(255,a));
+            Rectangle b;byte nextAlpha;
+            if(exitKind==ExitKind.Cancel){
+                double length=t==entryWindow?span:1;
+                b=EntryPose(t,t.from,t.startAlpha,Math.Min(length,remaining),length,out nextAlpha);
+            }else if(exitKind==ExitKind.Select&&t.hwnd==destination){
+                b=Interpolate(t.from,targetBounds,f);
+                nextAlpha=(byte)Math.Round(t.startAlpha*(1-f)+(targetLocal?255:0)*f);
+            }else{
+                b=BackgroundExit(t.from,t.startAlpha,x,exitSpan,exitKind==ExitKind.Dock,out nextAlpha);
+            }
             if(t.current==b&&t.alpha==nextAlpha)continue;
             PresentPreview(t,b,nextAlpha);
         }

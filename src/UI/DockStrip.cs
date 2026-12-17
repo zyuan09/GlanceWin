@@ -149,7 +149,7 @@ internal sealed partial class Overview {
             var app=items[i];
             if(host.exitMs>0&&host.reveal>0){
                 pulse.Stop();pressed=i;Pending=true;
-                host.ReturnTo(IntPtr.Zero);
+                host.ReturnTo(IntPtr.Zero,ExitKind.Dock);
             }
             bool ok=await host.Wake(app,this);
             if(IsDisposed)return;

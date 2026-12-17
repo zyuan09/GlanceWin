@@ -20,6 +20,22 @@ class FlowTest{
  Check(Overview.IconBounds(new Rectangle(10,20,480,320))==new Rectangle(226,156,48,48),"centered icon");
  Check(Overview.IconBounds(new Rectangle(0,0,20,30))==new Rectangle(0,5,20,20),"icon fits small tile");
  Console.WriteLine("DWM and icon fallback checks passed");
+ var start=new Rectangle(80,40,400,200);
+ foreach(int duration in new[]{1,100,220,280,3000}){
+     byte opacity,prior=255;
+     for(int frame=0;frame<=100;frame++){
+         double x=frame/100.0;
+         var b=Overview.BackgroundExit(start,230,x,duration,false,out opacity);
+         Check(b.Left+b.Right==start.Left+start.Right&&b.Top+b.Bottom==start.Top+start.Bottom,"fixed centre");
+         Check(opacity<=prior&&opacity<=230,"exit fade");
+         if(frame==0)Check(b==start&&opacity==230,"exit starts at current frame");
+         if(frame>=45||duration*x>=120)Check(opacity==0&&b.Size==new Size(380,190),"early fade");
+         prior=opacity;
+         Check(Overview.BackgroundExit(start,230,x,duration,true,out opacity)==start,"stationary Dock exit");
+         if(frame==100)Check(opacity==0,"Dock fade complete");
+     }
+ }
+ Console.WriteLine("Focused and Dock exit animation checks passed");
  int runs=0;
  var rng=new Random(122);
  foreach(int n in new[]{0,1,2,3,6,10,12,13,16,20,24,25,32,54,100})
@@ -67,6 +83,27 @@ class FlowTest{
  Call("Pick",33,true);Frame();Check(((Rectangle)Get(tiles[33],"cell")).Bottom<=o.Height,"keyboard down");
  Wheel(24000);Frame();Check((int)Get(o,"scrollY")==0,"top");
  Console.WriteLine("wheel, hit, reflow, keyboard passed");
+ // Compare entry and cancellation at the same point on both timelines.
+ Set(o,"entryWindow",tiles[0]);Set(o,"anchor",new PointF(580,315));
+ Set(o,"exitKind",Enum.Parse(Get(o,"exitKind").GetType(),"Cancel"));
+ Set(o,"exitSpan",1000);Set(o,"initialGlass",1.0);Set(o,"reverse",false);
+ Set(o,"end",2);
+ for(int j=0;j<2;j++){
+     var t=tiles[j];Set(t,"local",j==0);Set(t,"onscreen",true);
+     Set(t,"origin",new Rectangle(100,40,810,490));
+     var preview=new Rectangle(140+410*j,210,400,240);
+     Set(t,"preview",preview);Set(t,"from",preview);Set(t,"startAlpha",(byte)255);
+ }
+ foreach(double x in new[]{.1,.3,.65,.9}){
+     double time=(1-x)*1.2;
+     Call("UpdateTiles",Math.Min(1,time),time,1.2);
+     var a=Get(tiles[0],"current");var b=Get(tiles[1],"current");var alpha=Get(tiles[1],"alpha");
+     Call("UpdateTiles",1.0,1.2,1.2);
+     Set(o,"playhead",1000*x);Set(o,"tickTime",Double.MaxValue);
+     Call("ExitFrame");
+     Check(a.Equals(Get(tiles[0],"current"))&&b.Equals(Get(tiles[1],"current"))&&alpha.Equals(Get(tiles[1],"alpha")),"reverse entry path");
+ }
+ Console.WriteLine("Cancel matches entry trajectory");
  }
  }
 }

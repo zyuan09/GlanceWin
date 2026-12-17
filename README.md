@@ -2,7 +2,7 @@
 
 轻按一次 **Win**，展开所有窗口的实时预览。点击预览进入目标窗口，再按 Win 或 Esc 回到原来的应用。
 
-[下载 Glance 1.1.1 安装包](https://github.com/zyuan09/GlanceWin/releases/download/v1.1.1/Glance-1.1.1-Setup-x64.exe) · [更新日志](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [0BSD](LICENSE)
+[下载 Glance 1.1.2 安装包](https://github.com/zyuan09/GlanceWin/releases/download/v1.1.2/Glance-1.1.2-Setup-x64.exe) · [更新日志](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [0BSD](LICENSE)
 
 ## 快速上手
 

@@ -83,7 +83,7 @@ internal sealed partial class Overview : Form {
             if(entering){HideBadge();StopChecking();selected=false;}
             return;
         }
-        if(Visible){ReturnTo(previous);return;}
+        if(Visible){CancelOverview();return;}
         previous=GetForegroundWindow();last=Cursor.Position;
         releaseScene.Stop();Bounds=Screen.FromPoint(last).Bounds;
         if(scene!=null && sceneBounds!=Bounds)DropScene();
@@ -119,7 +119,7 @@ internal sealed partial class Overview : Form {
         if(Visible&&!leaving&&!DockClicking&&!TrayHasFocus())Dismiss(IntPtr.Zero);
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
-        if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;ReturnTo(previous);return;}
+        if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;CancelOverview();return;}
         base.OnFormClosing(e);
     }
     protected override void WndProc(ref Message m){
