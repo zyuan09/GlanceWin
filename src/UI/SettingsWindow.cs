@@ -82,9 +82,9 @@ internal sealed partial class Overview {
         readonly Overview o;
         readonly Panel body=new Panel{AutoScroll=true},surface=new Panel(),nav=new Panel{BackColor=Color.White};
         readonly Swatch page=new Swatch();
-        readonly Button[] links=new Button[6];
-        readonly string[] names={"概览背景","切换动画","窗口管理","后台应用","启动与运行","关于"};
-        readonly string[] glyphs={"\ue91b","\ue7c1","\ue8a7","\ue71d","\ue7e8","\ue946"};
+        readonly Button[] links=new Button[10];
+        readonly string[] names={"概览背景","切换动画","窗口管理","后台应用","启动与运行","快捷键","关于","窗口分组","智能排除","预览图标"};
+        readonly string[] glyphs={"\ue91b","\ue7c1","\ue8a7","\ue71d","\ue7e8","\ue765","\ue946","\ue8a9","\ue711","\ue91b"};
         readonly Timer slide=new Timer{Interval=15};
         readonly Stopwatch clock=new Stopwatch();
         readonly List<Font> fonts=new List<Font>();
@@ -104,7 +104,7 @@ internal sealed partial class Overview {
             page.Controls.Add(panel);return panel;
         }
         public SettingsLayout(Overview owner,SettingsWindow form){
-            o=owner;f=form;current=Preferences.Read("SettingsPage",0,5);
+            o=owner;f=form;current=Preferences.Read("SettingsPage",0,9);
             f.Controls.Add(body);body.Dock=DockStyle.Fill;
             body.Controls.Add(surface);surface.Controls.AddRange(new Control[]{nav,page});
             f.ScaleChanged=n=>Adjust(n,false);
@@ -142,9 +142,9 @@ internal sealed partial class Overview {
             logo.Paint+=delegate(object sender,PaintEventArgs e){e.Graphics.DrawIcon(f.Icon,logo.ClientRectangle);};nav.Controls.Add(logo);
             TextAt(nav,"Glance",59,18,120,46,true).Font=title;
             for(int i=0;i<links.Length;i++){
-                int n=i;
-                var b=links[i]=ButtonAt(nav,names[i],12,87+i*49,166);
-                b.Height=P(42);b.FlatAppearance.BorderSize=0;b.TextAlign=ContentAlignment.MiddleLeft;
+                int n=new[]{0,1,2,9,7,8,3,5,4,6}[i];
+                var b=links[n]=ButtonAt(nav,names[n],12,70+i*38,166);
+                b.Height=P(36);b.FlatAppearance.BorderSize=0;b.TextAlign=ContentAlignment.MiddleLeft;
                 b.Padding=new Padding(P(40),0,0,0);
                 b.Paint+=delegate(object sender,PaintEventArgs e){
                     TextRenderer.DrawText(e.Graphics,glyphs[n],symbol,new Rectangle(P(12),0,P(25),b.Height),b.ForeColor,
@@ -152,8 +152,8 @@ internal sealed partial class Overview {
                 };
                 b.Click+=delegate{if(current!=n)SelectPage(n,true);};
             }
-            TextAt(nav,"●  运行中",23,435,145,30).ForeColor=Color.SeaGreen;
-            ButtonAt(nav,"退出 Glance",18,477,152).Click+=delegate{f.Close();Application.ExitThread();};
+            TextAt(nav,"●  运行中",23,450,145,30).ForeColor=Color.SeaGreen;
+            ButtonAt(nav,"退出 Glance",18,489,152).Click+=delegate{f.Close();Application.ExitThread();};
             SelectPage(current,false);body.ResumeLayout(true);Center();
         }
         public void SelectPage(int n,bool save){
@@ -165,7 +165,7 @@ internal sealed partial class Overview {
             }
             page.SuspendLayout();o.previewBox=null;list=null;Clear(page);
             TextAt(page,names[n],0,0,210,40,true).Font=title;
-            if(n<4){
+            if(n<4||n==5||n==7||n==9){
                 TextAt(page,"更改自动保存",292,3,115,34);
                 ButtonAt(page,"恢复本页默认",410,2,120).Click+=delegate{ResetPage();};
             }
@@ -177,11 +177,7 @@ internal sealed partial class Overview {
                     Number(228,"切出时长",o.exitMs,"Exit25",v=>o.exitMs=v);
                     Number(312,"关闭后重排",o.moveMs,"Reflow29",v=>o.moveMs=v);
                     TextAt(page,"范围为 0–3000 毫秒，设为 0 可关闭对应效果。",4,411,510,40);break;
-                case 2:
-                    Switch(Card(60,90),"窗口空间记忆","增减窗口时尽量保留其他窗口的位置。",o.remember,"RememberLayout",v=>{o.remember=v;o.ForgetSlots();});
-                    Switch(Card(164,90),"悬停微动效","指针移到窗口上时轻微放大预览。",o.hoverEnabled,"Hover",v=>o.hoverEnabled=v);
-                    Number(268,"最小预览宽度",o.minPreview,"MinPreviewWidth",v=>{o.minPreview=v;o.ForgetSlots();},true);
-                    TextAt(page,"范围为 240–600 像素，超出一屏时可上下滚动。",4,356,522,40);break;
+                case 2:WindowLayout();break;
                 case 3:DockPage();break;
                 case 4:
                     var login=Card(60,130);
@@ -193,7 +189,11 @@ internal sealed partial class Overview {
                     TextAt(mode,RunMode.Elevated?"增强模式 · 管理员":"普通模式",18,10,470,36,true);
                     TextAt(mode,"切换权限会重启 Glance，保留原有自启动方式。",18,50,490,32);
                     ButtonAt(mode,RunMode.Elevated?"切换到普通模式":"切换到增强模式（管理员）",18,100,494).Click+=delegate{RunMode.Switch(f);};break;
-                case 5:
+                case 7:Grouping();break;
+                case 8:Exclusions();break;
+                case 9:PreviewIcons();break;
+                case 5:Shortcuts();break;
+                case 6:
                     var about=Card(60,230);
                     TextAt(about,"Glance  "+Glance.Version,20,18,465,45,true).Font=title;
                     TextAt(about,"单按 Win 打开概览，按 Esc 返回原窗口。",20,75,485,38);
@@ -230,10 +230,58 @@ internal sealed partial class Overview {
             TextAt(card,title,18,y,270,30,true);
             string suffix=size?" px":"%";
             var label=TextAt(card,val+suffix,420,y,90,30);label.TextAlign=ContentAlignment.MiddleRight;
-            var bar=new TrackBar{AccessibleName=title,AutoSize=false,Minimum=size?32:0,Maximum=size?72:100,Value=val,
+            var bar=new TrackBar{AccessibleName=title,AutoSize=false,Minimum=size?(key=="PreviewPixels"?24:32):0,Maximum=size?72:100,Value=val,
                 TickStyle=TickStyle.None,Bounds=Box(10,y+33,510,32)};
             card.Controls.Add(bar);
             bar.ValueChanged+=delegate{label.Text=bar.Value+suffix;update(bar.Value);Preferences.Save(key,bar.Value);};
+        }
+        void WindowLayout(){
+            var card=Card(52,182);
+            TextAt(card,"排列方式",18,6,200,30,true);
+            var names=new[]{"自然","均衡","网格"};
+            var hints=new[]{"尽量靠近窗口原位","分行居中，底部对齐","固定行列，保留比例"};
+            for(int i=0;i<3;i++){
+                int mode=i;
+                var choice=new RadioButton{Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
+                    Bounds=Box(18+i*168,41,158,62),Cursor=Cursors.Hand,Tag=i,
+                    AccessibleName=names[i],AccessibleDescription=hints[i],Checked=o.layoutStyle==i};
+                choice.FlatAppearance.CheckedBackColor=Color.FromArgb(233,242,255);
+                choice.FlatAppearance.MouseOverBackColor=Color.FromArgb(242,247,254);
+                choice.FlatAppearance.BorderColor=choice.Checked?blue:Color.FromArgb(218,225,235);
+                choice.Paint+=delegate(object sender,PaintEventArgs e){
+                    Color color=choice.Checked?blue:sub;
+                    DrawLayoutGlyph(e.Graphics,mode,color);
+                    TextRenderer.DrawText(e.Graphics,names[mode],normal,Box(85,10,66,42),color,
+                        TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
+                };
+                choice.CheckedChanged+=delegate{
+                    choice.FlatAppearance.BorderColor=choice.Checked?blue:Color.FromArgb(218,225,235);
+                    if(!choice.Checked)return;
+                    o.layoutStyle=mode;o.ForgetSlots();Preferences.Save("LayoutStyle",mode);
+                };
+                card.Controls.Add(choice);
+            }
+            TextAt(card,"布局密度",18,111,200,30,true);
+            TextAt(card,"紧凑",18,142,49,30);
+            TextAt(card,"舒适",478,142,48,30);
+            var bar=new TrackBar{AccessibleName="布局密度",Minimum=0,Maximum=100,Value=o.density,
+                TickStyle=TickStyle.None,AutoSize=false,Bounds=Box(69,142,400,32)};
+            bar.ValueChanged+=delegate{o.density=bar.Value;o.ForgetSlots();Preferences.Save("LayoutDensity",o.density);};
+            card.Controls.Add(bar);
+            Number(243,"最小预览宽度（240–600）",o.minPreview,"MinPreviewWidth",v=>{o.minPreview=v;o.ForgetSlots();},true);
+            Switch(Card(322,83),"窗口空间记忆","增减窗口时尽量保留其他窗口的位置。",o.remember,"RememberLayout",v=>{o.remember=v;o.ForgetSlots();});
+            Switch(Card(414,83),"悬停微动效","指针移到窗口上时轻微放大预览。",o.hoverEnabled,"Hover",v=>o.hoverEnabled=v);
+        }
+        void DrawLayoutGlyph(Graphics g,int style,Color color){
+            using(var brush=new SolidBrush(color)){
+                if(style==Natural){
+                    g.FillRectangle(brush,Box(15,13,24,14));g.FillRectangle(brush,Box(45,19,27,16));
+                    g.FillRectangle(brush,Box(19,32,20,16));g.FillRectangle(brush,Box(48,40,18,10));
+                }else if(style==Balanced){
+                    g.FillRectangle(brush,Box(16,17,23,11));g.FillRectangle(brush,Box(44,11,28,17));
+                    g.FillRectangle(brush,Box(20,34,30,15));g.FillRectangle(brush,Box(55,37,13,12));
+                }else for(int k=0;k<6;k++)g.FillRectangle(brush,Box(14+k%3*21,14+k/3*19,17,14));
+            }
         }
         void Background(){
             var card=Card(58,435);
@@ -251,15 +299,45 @@ internal sealed partial class Overview {
                 e.Graphics.Clear(Color.FromArgb(235,240,247));
                 PaintGlass(e.Graphics,wall,area.Size,new Rectangle(Point.Empty,area.Size),box.Location,o.frost,o.shadePercent,box.Size);
             };
-            Slider(card,277,"毛玻璃强度",o.frost,"Frost26",v=>{o.frost=v;o.DropScene();preview.Invalidate();});
-            Slider(card,352,"背景暗度",o.shadePercent,"Shade26",v=>{o.shadePercent=v;o.DropScene();preview.Invalidate();});
+            Slider(card,277,"毛玻璃强度",o.frost,"Frost26",v=>{o.frost=v;o.BackgroundChanged();preview.Invalidate();});
+            Slider(card,352,"背景暗度",o.shadePercent,"Shade26",v=>{o.shadePercent=v;o.BackgroundChanged();preview.Invalidate();});
+        }
+        void Shortcuts(){
+            var card=Card(60,205);
+            TextAt(card,"Alt + Tab",18,10,470,36,true);
+            var labels=new[]{"使用系统任务切换器（默认）","使用 Glance 切换窗口","屏蔽 Alt + Tab 和 Alt + Shift + Tab"};
+            for(int i=0;i<labels.Length;i++){
+                int value=i;
+                var radio=new RadioButton{Text=labels[i],Checked=(int)KeyboardHook.Mode==i,
+                    Bounds=Box(20,51+i*47,482,38),Tag=i};
+                radio.CheckedChanged+=delegate{
+                    if(!radio.Checked)return;
+                    o.SetAltMode((KeyboardHook.AltMode)value);
+                    Preferences.Save("AltMode",value);
+                    UpdateHold();
+                };
+                card.Controls.Add(radio);
+            }
+            Number(279,"按住 Alt 后显示概览的延迟",o.holdMs,"AltHold",v=>o.holdMs=v);
+            UpdateHold();
+            TextAt(page,"Glance 模式下，快速轻按直接切换。延迟设为 0 时立即显示概览。",4,360,522,54);
+            TextAt(page,"按 Tab 向前切换，Shift + Tab 反向切换。松开 Alt 确认，Esc 取消。",4,416,522,54);
+        }
+        void UpdateHold(){
+            foreach(Control panel in page.Controls)foreach(Control c in panel.Controls)
+                if(c is NumericUpDown)panel.Enabled=KeyboardHook.Mode==KeyboardHook.AltMode.Glance;
         }
         void ResetPage(){
             foreach(Control panel in page.Controls)foreach(Control c in panel.Controls){
                 var bar=c as TrackBar;var number=c as NumericUpDown;var toggle=c as ToggleSwitch;
-                if(toggle!=null)toggle.Checked=true;
-                if(bar!=null)bar.Value=current==3?48:bar.AccessibleName=="毛玻璃强度"?DefaultFrost:DefaultShade;
-                if(number!=null)number.Value=current==2?360:number.AccessibleName=="松键后等待"?0:number.AccessibleName=="切入时长"?240:number.AccessibleName=="切出时长"?220:200;
+                if(toggle!=null)toggle.Checked=toggle.AccessibleName!="滚轮轮换卡片";
+                if(current==9&&c is ComboBox)((ComboBox)c).SelectedIndex=0;
+                if(current==2&&c is RadioButton&&(int)c.Tag==Balanced)((RadioButton)c).Checked=true;
+                if(bar!=null)bar.Value=current==2?50:current==9?40:current==3?48:bar.AccessibleName=="毛玻璃强度"?DefaultFrost:DefaultShade;
+                if(current==5&&c is RadioButton&&(int)c.Tag==0)((RadioButton)c).Checked=true;
+                if(current==7&&c is ComboBox)((ComboBox)c).SelectedIndex=1;
+                if(number!=null&&number.AccessibleName=="分组窗口数"){number.Value=DefaultGroupCount;continue;}
+                if(number!=null)number.Value=current==7?(number.AccessibleName=="展开等待"?300:350):current==5?150:current==2?360:number.AccessibleName=="松键后等待"?0:number.AccessibleName=="切入时长"?240:number.AccessibleName=="切出时长"?220:200;
             }
         }
         public void Dispose(){o.AppsChanged-=ReloadList;slide.Dispose();foreach(var font in fonts)font.Dispose();}

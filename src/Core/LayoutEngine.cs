@@ -87,16 +87,30 @@ internal sealed partial class Overview {
         return best;
     }
     void LayoutPage(bool animate){ArrangePage(animate,false);}
-    Rectangle layoutArea;
-    int layoutGap,layoutMin;
-    Size[] layoutSizes;
-    PointF[] layoutCenters;
-    Rectangle[] layoutCells;
+    int layoutMin;
+    sealed class LayoutResult {
+        internal Rectangle area;
+        internal int gap,min,style,rowGap;
+        internal Size[] sizes;
+        internal PointF[] centers;
+        internal Rectangle[] cells;
+    }
+    readonly List<LayoutResult> layouts=new List<LayoutResult>(16);
+    static bool MayFit(Rectangle area,Size[] sizes,int min){
+        // Even without gutters, every preview must have room for its minimum width.
+        double remaining=(double)area.Width*area.Height;
+        foreach(var s in sizes){
+            double height=(double)min*s.Height/Math.Max(1,s.Width);
+            if(height>area.Height)return false;
+            remaining-=min*Math.Floor(height);
+        }
+        return remaining>=0;
+    }
     internal static Rectangle[] Flow(Rectangle area,Size[] sizes,PointF[] centers,int gap,int min){
         int n=sizes.Length;
         min=Math.Min(area.Width,min);
         if(n==0)return new Rectangle[0];
-        if(n<=24){
+        if(n<=24&&MayFit(area,sizes,min)){
             var packed=Arrange(area,sizes,centers,gap,0);
             bool fits=true;
             for(int i=0;i<n;i++){
@@ -141,14 +155,26 @@ internal sealed partial class Overview {
         return maxY;
     }
     Rectangle[] CachedLayout(Rectangle area,Size[] sizes,PointF[] centers,int gap){
-        int min=ScaledMinimum();
-        if(layoutCells!=null && area==layoutArea && min==layoutMin && gap==layoutGap && sizes.Length==layoutSizes.Length){
+        layoutMin=ScaledMinimum();
+        int rowGap=RowGap(gap);
+        for(int k=0;k<layouts.Count;k++){
+            var item=layouts[k];
+            if(area!=item.area||layoutMin!=item.min||gap!=item.gap||sizes.Length!=item.sizes.Length||
+                layoutStyle!=item.style||rowGap!=item.rowGap)continue;
             int i=0;
-            for(;i<sizes.Length;i++)if(sizes[i]!=layoutSizes[i]||centers[i]!=layoutCenters[i])break;
-            if(i==sizes.Length)return layoutCells;
+            for(;i<sizes.Length;i++)if(sizes[i]!=item.sizes[i]||centers[i]!=item.centers[i])break;
+            if(i!=sizes.Length)continue;
+            if(k>0){layouts.RemoveAt(k);layouts.Insert(0,item);}
+            return item.cells;
         }
-        layoutMin=min;layoutArea=area;layoutGap=gap;layoutSizes=sizes;layoutCenters=centers;
-        return layoutCells=Flow(area,sizes,centers,gap,min);
+        var result=layoutStyle==Natural?Flow(area,sizes,centers,Math.Max(gap,rowGap-12),layoutMin):
+            Rows(area,sizes,centers,gap,rowGap,layoutMin,layoutStyle==Grid);
+        // Input arrays belong to this layout pass and are immutable after submission.
+        if(sizes.Length<=256){
+            if(layouts.Count==16)layouts.RemoveAt(15);
+            layouts.Insert(0,new LayoutResult{area=area,min=layoutMin,gap=gap,style=layoutStyle,rowGap=rowGap,sizes=sizes,centers=centers,cells=result});
+        }
+        return result;
     }
     void ArrangePage(bool animate,bool reflow){
         ClearHover();HideBadge();EndMotion();
@@ -159,19 +185,43 @@ internal sealed partial class Overview {
             centers[i]=new PointF(Math.Max(0,Math.Min(1,(t.center.X-Left)/(float)Width)),
                                   Math.Max(0,Math.Min(1,(t.center.Y-Top)/(float)Height)));
         }
-        int top=Math.Max(2*pad,Height/18);
-        var cells=CachedLayout(new Rectangle(margin,top,Width-2*margin,ViewHeight-2*top),sizes,centers,2*pad);
-        cells=RememberSlots(cells,sizes);
+        int gap=Math.Max(20,(int)Math.Round(Math.Min(Width/2560.0,Height/1440.0)*(28+.4*density)));
+        margin=Math.Max(pad*2,Width*(40+density*2/5)/1000);
+        int top=Math.Max(Math.Max(2*pad,Height*(50+density*2/5)/1000),RowGap(gap)-gap+pad);
+        GroupLayout(ref sizes,ref centers);
+        var area=new Rectangle(margin,top,Math.Max(1,Width-2*margin),Math.Max(1,ViewHeight-2*top));
+        var cells=CachedLayout(area,sizes,centers,gap);
+        if(!switching&&!Searching&&!browsingAll){
+            if(memoryArea!=area||memoryGap!=gap||memoryRowGap!=RowGap(gap)||memoryStyle!=layoutStyle)ForgetSlots();
+            memoryArea=area;memoryGap=gap;memoryRowGap=RowGap(gap);memoryStyle=layoutStyle;
+            cells=RememberSlots(cells,sizes);
+        }
         scrollLimit=0;
+        bool bottomAlign=layoutStyle==Balanced&&MultipleRows(cells);
         for(int i=0;i<end;i++){
-            Tile t=tiles[i];t.content=Fit(cells[i],sizes[i]);
+            Tile t=tiles[i];t.slot=cells[i];t.alignBottom=bottomAlign;t.content=Fit(cells[i],sizes[i]);
+            if(bottomAlign)t.content.Y=cells[i].Bottom-t.content.Height;
             scrollLimit=Math.Max(scrollLimit,t.content.Bottom+top-ViewHeight);
         }
         if(!tiles.Contains(entryWindow))entryWindow=null;
         scrollY=scrollGoal=reflow?Math.Min(scrollY,scrollLimit):0;
-        foreach(Tile t in tiles){
-            t.enteringOffscreen=animate&&ms>0&&(t==entryBackground||t==entryWindow)&&t.thumb!=IntPtr.Zero&&
-                (t.content.Bottom<=scrollY||t.content.Top>=scrollY+Height);
+        if(!reflow&&switching&&selected){
+            var c=tiles[index].content;
+            scrollY=scrollGoal=Math.Min(scrollLimit,Math.Max(0,c.Bottom+pad-ViewHeight));
+        }
+        var order=tiles;
+        if(!reflow){
+            order=new List<Tile>(tiles);
+            order.Sort(delegate(Tile a,Tile b){
+                if(a==b)return 0;
+                if(a==entryWindow)return 1;
+                if(b==entryWindow)return -1;
+                return b.rank.CompareTo(a.rank);
+            });
+        }
+        foreach(Tile t in order){
+            t.enteringOffscreen=animate&&ms>0&&(t==entryBackground||t==entryWindow)&&
+                (t.content.Bottom<=scrollY||t.content.Top>=scrollY+ViewHeight)&&EnsurePreview(t);
             if(t.enteringOffscreen){
                 t.cell=t.content;t.cell.Offset(0,-scrollY);
                 t.preview=t.cell;
@@ -179,6 +229,9 @@ internal sealed partial class Overview {
             }else PositionTile(t);
             if(t.Ready)SetOrigin(t);
         }
+        cluster=Rectangle.Empty;
+        if(expanded!=null)foreach(var t in tiles)cluster=cluster.IsEmpty?t.cell:Rectangle.Union(cluster,t.cell);
+        cluster.Inflate(2*pad,2*pad);
         Rectangle focus=entryWindow!=null&&entryWindow.local&&entryWindow.Ready?
             Rectangle.Intersect(entryWindow.origin,ClientRectangle):ClientRectangle;
         anchor=new PointF(focus.Left+focus.Width*.5f,focus.Top+focus.Height*.5f);
@@ -193,13 +246,34 @@ internal sealed partial class Overview {
         if(reflow){BeginMove();return;}
         if(animate&&ms>0){entering=true;reveal=0;UpdateTiles(0);}else UpdateTiles(1);
     }
+    void ReleasePreview(Tile t){
+        if(t.group!=null)foreach(var member in t.group)if(member!=t)member.ReleaseThumb();
+        t.ReleaseThumb();t.current=Rectangle.Empty;
+    }
+    bool EnsurePreview(Tile t){
+        if(t.thumb!=IntPtr.Zero)return true;
+        if(t.fallback)return false;
+        // Register the rear cards first to avoid re-registering the front for stacking.
+        if(t.group!=null){
+            int depth=Math.Min(groupStyle==1?3:4,t.group.Count);
+            for(int j=depth-1;j>0;j--)RegisterCard(t.group[j]);
+        }
+        var estimate=t.source;
+        if(!RegisterCard(t)){ReleasePreview(t);return false;}
+        if(estimate!=t.source&&!t.slot.IsEmpty){
+            t.content=Fit(t.slot,t.source);
+            if(t.alignBottom)t.content.Y=t.slot.Bottom-t.content.Height;
+        }
+        return true;
+    }
     void PositionTile(Tile t){
         t.cell=t.content;t.cell.Offset(0,-scrollY);t.preview=t.cell;
-        t.onscreen=t.cell.Bottom>0&&t.cell.Top<Height;
+        t.onscreen=t.cell.Bottom>0&&t.cell.Top<ViewHeight;
         if(!t.onscreen){
-            t.ReleaseThumb();t.current=Rectangle.Empty;
+            if(t.thumb!=IntPtr.Zero||!t.current.IsEmpty||t.group!=null)ReleasePreview(t);
         }else if(t.thumb==IntPtr.Zero){
-            if(t.fallback||DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb)!=0)StartFallback(t);
+            if(!EnsurePreview(t))StartFallback(t);
+            else{t.cell=t.content;t.cell.Offset(0,-scrollY);t.preview=t.cell;}
         }
     }
 }

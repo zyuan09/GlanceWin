@@ -28,9 +28,11 @@ internal sealed partial class Overview {
         int y=a.Y.CompareTo(b.Y);
         return y!=0?y:ah.ToInt64().CompareTo(bh.ToInt64());
     }
-    void Collect(){
+    void Collect(){CollectInto(tiles);}
+    void CollectInto(List<Tile> result){
         IntPtr self=Handle,shell=GetShellWindow();
         var text=new StringBuilder(512);
+        var paths=new Dictionary<uint,string>();
         EnumWindows(delegate(IntPtr h,IntPtr state){
             if(h==self||h==shell||!IsWindowVisible(h))return true;
             int ex=GetWindowLong(h,-20),cloaked;
@@ -42,7 +44,12 @@ internal sealed partial class Overview {
             if(cls=="Progman"||cls=="WorkerW"||cls=="Shell_TrayWnd"||cls=="Shell_SecondaryTrayWnd"||cls=="Windows.UI.Core.CoreWindow"||cls=="MultitaskingViewFrame")return true;
             if(GetWindowText(h,text,text.Capacity)==0)return true;
             int length=text.Length;while(length>0&&Char.IsWhiteSpace(text[length-1]))length--;
-            uint pid;GetWindowThreadProcessId(h,out pid);if(length>0)tiles.Add(new Tile{hwnd=h,pid=pid,minimized=IsIconic(h)});
+            uint pid;GetWindowThreadProcessId(h,out pid);if(length==0)return true;
+            string path=null,caption=text.ToString();
+            if((result==tiles||rules.Count!=0)&&!paths.TryGetValue(pid,out path))paths[pid]=path=DisplayPath((int)pid);
+            var policy=MatchRules(path,caption);
+            if((policy&Rule.Hide)==0)result.Add(new Tile{hwnd=h,pid=pid,minimized=IsIconic(h),rank=result.Count,
+                caption=caption,path=path,policy=policy,fallback=(policy&Rule.Icon)!=0});
             return true;
         },IntPtr.Zero);
     }

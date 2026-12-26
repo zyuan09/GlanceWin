@@ -1,0 +1,89 @@
+using System;
+using System.Windows.Forms;
+using System.Linq;
+
+internal sealed partial class Overview {
+    sealed partial class SettingsLayout {
+        ComboBox Choices(Panel p,int x,int y,int width,int value,params string[] names){
+            var box=new ComboBox{Bounds=Box(x,y,width,34),DropDownStyle=ComboBoxStyle.DropDownList};
+            box.Items.AddRange(names);box.SelectedIndex=value;p.Controls.Add(box);return box;
+        }
+        void PreviewIcons(){
+            Switch(Card(56,88),"显示应用图标","仅在实时预览上显示。收拢的分组共用一个图标。",o.showPreviewIcons,"PreviewIcons",v=>o.showPreviewIcons=v);
+            var card=Card(156,152);
+            TextAt(card,"图标位置",18,10,185,36,true);
+            var box=Choices(card,257,15,253,o.previewPosition,"底部居中悬浮","左下角内嵌","左下角悬浮");
+            var sample=Card(320,178);
+            box.SelectedIndexChanged+=delegate{
+                o.previewPosition=box.SelectedIndex;Preferences.Save("PreviewPosition",o.previewPosition);sample.Invalidate();
+            };
+            Slider(card,63,"图标大小",o.previewPixels,"PreviewPixels",v=>{o.previewPixels=v;sample.Invalidate();},true);
+            sample.Paint+=delegate(object sender,PaintEventArgs e){
+                var b=Box(143,15,244,116);
+                using(var bg=new System.Drawing.Drawing2D.LinearGradientBrush(b,System.Drawing.Color.FromArgb(82,117,187),
+                    System.Drawing.Color.FromArgb(32,49,92),35f))e.Graphics.FillRectangle(bg,b);
+                if(o.showPreviewIcons)e.Graphics.DrawIcon(f.Icon,IconPosition(b,P(o.previewPixels),o.previewPosition));
+            };
+            foreach(Control c in page.Controls)if(c is Panel)foreach(Control item in c.Controls)
+                if(item is ToggleSwitch)((ToggleSwitch)item).CheckedChanged+=delegate{sample.Invalidate();};
+        }
+        void Grouping(){
+            var style=Card(56,103);
+            TextAt(style,"分组样式",18,10,180,38,true);
+            var box=Choices(style,271,15,237,o.groupStyle,"关闭","卡片堆叠","宫格组合");
+            box.SelectedIndexChanged+=delegate{
+                o.groupStyle=box.SelectedIndex;o.ForgetSlots();Preferences.Save("GroupStyle",o.groupStyle);
+            };
+            TextAt(style,"同一应用达到以下数量时分组",18,55,298,36);
+            var count=new NumericUpDown{AccessibleName="分组窗口数",Minimum=2,Maximum=99,
+                Value=o.groupCount,Bounds=Box(329,61,100,32),TextAlign=HorizontalAlignment.Right};
+            style.Controls.Add(count);TextAt(style,"个窗口",443,55,78,36);
+            count.ValueChanged+=delegate{
+                o.groupCount=(int)count.Value;o.ForgetSlots();Preferences.Save("GroupCount",o.groupCount);
+            };
+            Switch(Card(170,86),"悬停自动展开","点击数量角标或选中后按空格也可以展开。",o.autoExpand,"GroupHover",v=>o.autoExpand=v);
+            Number(267,"展开等待",o.groupDelay,"GroupDelay",v=>o.groupDelay=v);
+            Number(344,"收拢等待",o.foldDelay,"FoldDelay",v=>o.foldDelay=v);
+            Switch(Card(420,85),"滚轮轮换卡片","仅在堆叠上轮换，其他区域仍然滚动。",o.wheelCards,"WheelCards",v=>o.wheelCards=v);
+        }
+        void Exclusions(){
+            var add=Card(56,200);
+            var kind=Choices(add,16,16,175,0,"程序名或完整路径","标题包含");
+            var action=Choices(add,201,16,310,0,WindowRule.Names);
+            var input=new TextBox{Bounds=Box(16,63,389,32),AccessibleName="程序或标题"};
+            add.Controls.Add(input);
+            var browse=ButtonAt(add,"选择文件",414,58,97);
+            browse.Click+=delegate{
+                using(var dialog=new OpenFileDialog{Filter="应用程序 (*.exe)|*.exe"}){
+                    if(dialog.ShowDialog(f)==DialogResult.OK)input.Text=dialog.FileName;
+                }
+            };
+            kind.SelectedIndexChanged+=delegate{input.Clear();browse.Enabled=kind.SelectedIndex==0;};
+            var hint=TextAt(add,"",16,100,498,43);
+            Action explain=delegate{
+                hint.Text=new[]{"从概览、搜索和 Glance 的 Alt + Tab 列表中隐藏。","匹配窗口在前台时，Win 和 Alt + Tab 交给系统处理。","禁用实时预览，改用应用图标。","始终单独展示匹配的窗口。"}[action.SelectedIndex];
+            };
+            action.SelectedIndexChanged+=delegate{explain();};explain();
+            var panel=Card(267,229);
+            TextAt(panel,"已保存的规则",16,8,302,38,true);
+            var list=new ListBox{Bounds=Box(16,55,495,155),HorizontalScrollbar=true,IntegralHeight=false};
+            panel.Controls.Add(list);list.Items.AddRange(o.rules.ToArray());
+            var remove=ButtonAt(panel,"移除规则",401,9,110);
+            remove.Enabled=false;
+            list.SelectedIndexChanged+=delegate{remove.Enabled=list.SelectedIndex>=0;};
+            remove.Click+=delegate{
+                int i=list.SelectedIndex;if(i<0)return;
+                o.rules.RemoveAt(i);list.Items.RemoveAt(i);o.SaveRules();
+            };
+            var save=ButtonAt(add,"添加规则",391,148,120,true);
+            TextAt(add,"例如 chrome.exe 或窗口标题中的关键词",16,146,365,40);
+            save.Enabled=false;
+            input.TextChanged+=delegate{save.Enabled=!String.IsNullOrWhiteSpace(input.Text);};
+            save.Click+=delegate{
+                var r=new WindowRule{pattern=input.Text.Trim(),title=kind.SelectedIndex==1,action=(Rule)(1<<action.SelectedIndex)};
+                if(o.rules.Any(a=>a.action==r.action&&a.title==r.title&&String.Equals(r.pattern,a.pattern,StringComparison.OrdinalIgnoreCase)))return;
+                o.rules.Add(r);o.SaveRules();list.SelectedIndex=list.Items.Add(r);input.Clear();
+            };
+        }
+    }
+}

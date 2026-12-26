@@ -14,11 +14,18 @@ internal sealed partial class Overview {
         public Point center;
         public Rectangle box;
     }
-    readonly Dictionary<IntPtr,Slot> slots=new Dictionary<IntPtr,Slot>();
-    readonly List<Rectangle> vacancies=new List<Rectangle>();
+    sealed class SlotMap {
+        public readonly Dictionary<IntPtr,Slot> windows=new Dictionary<IntPtr,Slot>();
+        public readonly Dictionary<string,Slot> groups=new Dictionary<string,Slot>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<Rectangle> vacancies=new List<Rectangle>();
+    }
+    readonly Dictionary<string,SlotMap> memories=new Dictionary<string,SlotMap>(StringComparer.OrdinalIgnoreCase);
+    readonly List<string> recentMaps=new List<string>();
     Rectangle rememberedScreen;
     int rememberedMin;
-    void ForgetSlots(){slots.Clear();vacancies.Clear();}
+    Rectangle memoryArea;
+    int memoryGap,memoryRowGap,memoryStyle;
+    void ForgetSlots(){memories.Clear();recentMaps.Clear();}
     static double SlotCost(Rectangle old,Rectangle box,Size source){
         double x=old.Left+old.Width*.5-box.Left-box.Width*.5;
         double y=old.Top+old.Height*.5-box.Top-box.Height*.5;
@@ -33,16 +40,30 @@ internal sealed partial class Overview {
         var viewport=new Rectangle(Left,Top,Width,ViewHeight);
         if(rememberedScreen!=viewport||rememberedMin!=layoutMin)ForgetSlots();
         rememberedScreen=viewport;rememberedMin=layoutMin;
+        string scope=expanded??"";
+        SlotMap map;
+        if(!memories.TryGetValue(scope,out map)){
+            if(recentMaps.Count==16){memories.Remove(recentMaps[0]);recentMaps.RemoveAt(0);}
+            memories[scope]=map=new SlotMap();
+        }else recentMaps.RemoveAll(s=>String.Equals(s,scope,StringComparison.OrdinalIgnoreCase));
+        recentMaps.Add(scope);
+        var slots=map.windows;
+        var vacancies=map.vacancies;
         int n=tiles.Count,matched=0;
         var old=new Rectangle[n];
         var free=new List<Rectangle>(vacancies);
         foreach(var slot in slots.Values)free.Add(slot.box);
+        foreach(var slot in map.groups.Values)free.Add(slot.box);
         bool reuse=free.Count>=n&&free.Count*3<=n*4;
         for(int i=0;i<n;i++){
             Tile t=tiles[i];Slot slot;
-            if(!slots.TryGetValue(t.hwnd,out slot)||slot.pid!=t.pid)continue;
-            if(!t.minimized&&(Math.Abs(slot.center.X-t.center.X)>Width/12||Math.Abs(slot.center.Y-t.center.Y)>Height/12)){
-                ForgetSlots();matched=0;break;
+            if(t.group!=null){
+                if(!map.groups.TryGetValue(t.path,out slot))continue;
+            }else{
+                if(!slots.TryGetValue(t.hwnd,out slot)||slot.pid!=t.pid)continue;
+                if(!t.minimized&&(Math.Abs(slot.center.X-t.center.X)>Width/12||Math.Abs(slot.center.Y-t.center.Y)>Height/12)){
+                    reuse=false;continue;
+                }
             }
             old[i]=slot.box;matched++;free.Remove(slot.box);
             if(!FitsSlot(slot.box,sizes[i],normal[i]))reuse=false;
@@ -60,7 +81,7 @@ internal sealed partial class Overview {
                 if(pick<0){reuse=false;break;}
                 exact[i]=free[pick];free.RemoveAt(pick);
             }
-            if(reuse)result=exact;
+            if(reuse&&(layoutStyle!=Grid||free.Count==0))result=exact;
         }
         vacancies.Clear();
         if(result!=normal)vacancies.AddRange(free);
@@ -80,11 +101,15 @@ internal sealed partial class Overview {
                 if(!changed)break;
             }
         }
-        slots.Clear();
+        slots.Clear();map.groups.Clear();
         for(int i=0;i<n;i++){
             Tile t=tiles[i];
-            if(t.hwnd!=IntPtr.Zero)slots[t.hwnd]=new Slot{pid=t.pid,center=t.center,box=result[i]};
+            var saved=new Slot{pid=t.pid,center=t.center,box=result[i]};
+            if(t.group!=null)map.groups[t.path]=saved;
+            else if(t.hwnd!=IntPtr.Zero)slots[t.hwnd]=saved;
         }
+        if(layoutStyle==Balanced&&vacancies.Count>0&&!memoryArea.IsEmpty)
+            return CloseRowGaps(result,memoryArea,memoryGap);
         return result;
     }
 }

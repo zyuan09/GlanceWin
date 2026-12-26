@@ -143,7 +143,46 @@ internal sealed partial class Overview {
     volatile int generation;
     Surface scene;
     Rectangle sceneBounds;
-    readonly System.Windows.Forms.Timer releaseScene=new System.Windows.Forms.Timer{Interval=8000};
+    readonly System.Windows.Forms.Timer checkScene=new System.Windows.Forms.Timer{Interval=30000};
+    readonly System.Windows.Forms.Timer refreshScene=new System.Windows.Forms.Timer{Interval=250};
+    [StructLayout(LayoutKind.Sequential)]
+    struct MemoryStatus {
+        public uint length,load;
+        public ulong total,available,totalPage,availablePage,totalVirtual,availableVirtual,extended;
+    }
+    [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+    static bool LowMemory(){
+        var info=new MemoryStatus{length=(uint)Marshal.SizeOf(typeof(MemoryStatus))};
+        return GlobalMemoryStatusEx(ref info)&&(info.load>=90||info.available<512UL*1024*1024);
+    }
+    void ParkScene(){
+        if(scene==null)return;
+        if(LowMemory()){DropScene();return;}
+        if(composition==null)triedComposition=false;
+        checkScene.Start();
+    }
+    void BackgroundChanged(){
+        DropScene();
+        refreshScene.Stop();refreshScene.Start();
+    }
+    Rectangle SceneMonitor(){
+        return Visible?Bounds:Screen.FromPoint(Cursor.Position).Bounds;
+    }
+    void WarmScene(Rectangle area,Surface wall,Surface prepared){
+        if(Visible||area!=SceneMonitor()||LowMemory()){
+            if(prepared!=null)prepared.Dispose();
+            return;
+        }
+        DropScene();
+        sceneBounds=area;
+        try{
+            scene=prepared??BuildScene(wall,area.Size,frost,shadePercent);
+            composition=CompositionLayer.Create(Handle,wall,area,ms>0?255:0);
+            triedComposition=composition!=null;
+            ParkScene();
+        }catch(OutOfMemoryException){DropScene();}
+        catch(ExternalException){DropScene();}
+    }
     double reveal=1;
     // Shell setting broadcasts and theme cache writes often arrive in a burst.
     readonly System.Windows.Forms.Timer wallpaperDelay=new System.Windows.Forms.Timer{Interval=450};
@@ -183,25 +222,42 @@ internal sealed partial class Overview {
         try{WatchTheme(folder);}catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
         int token=++generation;
         Rectangle desktop=SystemInformation.VirtualScreen;
+        Rectangle warmArea=SceneMonitor();
+        int amount=frost,dim=shadePercent;
         foreach(var screen in Screen.AllScreens){
             Rectangle area=screen.Bounds;
             Surface cached;
             string known=!force&&walls.TryGetValue(area,out cached)?cached.key:null;
             System.Threading.ThreadPool.QueueUserWorkItem(delegate{
-                Surface next=null;
+                Surface next=null,prepared=null;
                 try{
                     if(token!=generation)return;
                     next=ReadWallpaper(area,desktop,known);
                     if(next==null)return;
+                    // The worker owns both surfaces until publication on the UI thread.
+                    if(area==warmArea&&token==generation&&!LowMemory()){
+                        try{prepared=BuildScene(next,area.Size,amount,dim);}
+                        catch(OutOfMemoryException){}catch(ExternalException){}
+                    }
                     BeginInvoke(new Action(delegate{
-                        if(token!=generation||IsDisposed||Disposing){next.Dispose();return;}
+                        if(token!=generation||IsDisposed||Disposing){
+                            if(prepared!=null)prepared.Dispose();
+                            next.Dispose();return;
+                        }
                         Surface old;
                         if(walls.TryGetValue(area,out old))old.Dispose();
                         walls[area]=next;
                         if(previewBox!=null&&!previewBox.IsDisposed)previewBox.Invalidate();
-                        if(sceneBounds==area)DropScene();if(Visible&&Bounds==area)Invalidate();
+                        if(sceneBounds==area)DropScene();
+                        if(prepared!=null&&(amount!=frost||dim!=shadePercent)){
+                            prepared.Dispose();prepared=null;
+                        }
+                        if(Visible&&Bounds==area){
+                            sceneBounds=area;scene=prepared;Invalidate();
+                        }else WarmScene(area,next,prepared);
                     }));
                 }catch{
+                    if(prepared!=null)prepared.Dispose();
                     if(next!=null)next.Dispose();
                     if(!retry)try{BeginInvoke(new Action(delegate{
                         if(token==generation&&!IsDisposed&&!Disposing&&!wallpaperDelay.Enabled){

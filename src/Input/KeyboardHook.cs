@@ -19,6 +19,9 @@ internal static class KeyboardHook {
         // Async state alone can be stale. A real release always ends a press.
         return down && seen && asyncHeld;
     }
+    internal static IntPtr Bypass;
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    static bool Native(){var h=Interlocked.CompareExchange(ref Bypass,IntPtr.Zero,IntPtr.Zero);return h!=IntPtr.Zero&&GetForegroundWindow()==h;}
     static int candidate;
     static IntPtr keyboard, mouse;
     static readonly Hook keyProc=Keyboard, mouseProc=Mouse;
@@ -127,6 +130,52 @@ internal static class KeyboardHook {
         if(!stopping)PostMessage(hostWindow,RequestMessage,IntPtr.Zero,IntPtr.Zero);
         return true;
     }
+    internal enum AltMode { SystemDefault, Glance, Block }
+    internal enum AltAction { Pass, Consume, BeginNext, BeginPrevious, Next, Previous, Commit, Cancel }
+    internal static volatile AltMode Mode;
+    internal const int AltMessage=RequestMessage+1;
+    internal sealed class AltSequence {
+        bool tab,escape,active;
+        internal AltAction Step(int key,bool down,bool alt,bool shift,bool excluded,AltMode mode){
+            if(key==Tab){
+                if(!down){
+                    if(!tab)return AltAction.Pass;
+                    tab=false;return AltAction.Consume;
+                }
+                if(tab&&!alt)return AltAction.Consume;
+                if(!alt||excluded||mode==AltMode.SystemDefault)
+                    return tab?AltAction.Consume:AltAction.Pass;
+                tab=true;
+                if(mode==AltMode.Block)return AltAction.Consume;
+                if(active)return shift?AltAction.Previous:AltAction.Next;
+                active=true;return shift?AltAction.BeginPrevious:AltAction.BeginNext;
+            }
+            if(key==27){
+                if(escape){escape=down;return AltAction.Consume;}
+                if(active&&down){active=false;escape=true;return AltAction.Cancel;}
+            }
+            if(active&&!down&&(key==18||key==164||key==165)&&!alt){
+                active=false;return AltAction.Commit;
+            }
+            return AltAction.Pass;
+        }
+    }
+    static AltSequence sequence=new AltSequence();
+    static bool HandleAlt(int vk,bool down,int flags){
+        if(vk!=Tab&&vk!=27&&vk!=18&&vk!=164&&vk!=165)return false;
+        bool alt=vk==Tab?(flags&32)!=0:
+            !down&&((vk==164&&GetAsyncKeyState(165)<0)||(vk==165&&GetAsyncKeyState(164)<0));
+        bool chord=vk==Tab&&down&&alt;
+        var action=sequence.Step(vk,down,alt,chord&&GetAsyncKeyState(16)<0,
+            chord&&(Native()||GetAsyncKeyState(17)<0||GetAsyncKeyState(Left)<0||GetAsyncKeyState(Right)<0),Mode);
+        if(action==AltAction.Pass)return false;
+        // Alt itself always reaches the foreground app. Mask its menu accelerator.
+        if(chord&&action!=AltAction.Next&&action!=AltAction.Previous){
+            if(SendInput(2,leftMask,size)==1)SendInput(1,new Input[]{leftMask[1]},size);
+        }
+        if(action!=AltAction.Consume)PostMessage(hostWindow,AltMessage,(IntPtr)(int)action,IntPtr.Zero);
+        return action!=AltAction.Commit;
+    }
     static IntPtr Keyboard(int code,IntPtr msg,IntPtr data) {
         if(code>=0&&!stopping) {
             int vk=Marshal.ReadInt32(data);
@@ -134,9 +183,12 @@ internal static class KeyboardHook {
             bool win=vk==Left || vk==Right;
             bool down=(flags&128)==0;
             Track(vk,down,(flags&16)!=0);
+            if((flags&16)==0&&HandleAlt(vk,down,flags)){
+                candidate=0;StopMouse();return new IntPtr(1);
+            }
             if(!win && candidate==0)return CallNextHookEx(IntPtr.Zero,code,msg,data);
             bool repeat=win && Repeat(vk,down,(flags&16)!=0,down && GetAsyncKeyState(vk)<0);
-            bool blocked=win && ((flags&16)!=0 || OtherHeld(vk));
+            bool blocked=win && ((flags&16)!=0 || Native() || OtherHeld(vk));
             bool fire=Step(ref candidate,vk,down,repeat,blocked);
             if(candidate==0) StopMouse();
             else if(mouse==IntPtr.Zero) {
@@ -202,7 +254,7 @@ internal static class KeyboardHook {
         }finally{
             if(keyboard!=IntPtr.Zero)UnhookWindowsHookEx(keyboard);
             keyboard=IntPtr.Zero;StopMouse();
-            physical=candidate=heldCount=0;
+            physical=candidate=heldCount=0;sequence=new AltSequence();
             Array.Clear(physicalKeys,0,physicalKeys.Length);
             Array.Clear(pendingKeys,0,pendingKeys.Length);
         }

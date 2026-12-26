@@ -54,7 +54,38 @@ class DockTest {
             Check(!Overview.TrayName(a,"微信"),"aliases limited to Weixin");
             using(var o=new Overview()){
                 o.Options();var f=(Form)Field(o,"preferences");
+                Call(f.Tag,"SelectPage",7,true);
+                var count=Walk(f).OfType<NumericUpDown>().Single(c=>c.AccessibleName=="分组窗口数");
+                count.Value=7;
+                Check((int)Field(o,"groupCount")==7&&Preferences.Read("GroupCount",0,99)==7,"group count saved");
+                Call(f.Tag,"ResetPage");
+                Check(count.Value==5&&(int)Field(o,"groupCount")==5,"group count default");
+                Call(f.Tag,"SelectPage",9,true);
+                Walk(f).OfType<ComboBox>().Single().SelectedIndex=2;
+                Walk(f).OfType<TrackBar>().Single().Value=72;
+                Walk(f).OfType<CheckBox>().Single().Checked=false;
+                Check(Preferences.Read("PreviewPosition",0,2)==2&&Preferences.Read("PreviewPixels",0,72)==72&&
+                    Preferences.Read("PreviewIcons",1,1)==0,"preview settings");
+                Call(f.Tag,"ResetPage");
+                Check((int)Field(o,"previewPosition")==0&&(int)Field(o,"previewPixels")==40&&(bool)Field(o,"showPreviewIcons"),"preview defaults");
+                Call(f.Tag,"SelectPage",5,true);
+                var wait=Walk(f).OfType<NumericUpDown>().Single();
+                var modes=Walk(f).OfType<RadioButton>().ToArray();
+                Check(!wait.Enabled&&modes[0].Checked,"system default");
+                modes[1].Checked=true;wait.Value=245;
+                Check(wait.Enabled&&Preferences.Read("AltHold",0,3000)==245&&KeyboardHook.Mode==KeyboardHook.AltMode.Glance,"alt live options");
+                modes[2].Checked=true;
+                Check(!wait.Enabled&&Preferences.Read("AltMode",0,2)==2,"disable shortcut");
+                Call(f.Tag,"ResetPage");
+                Check(wait.Value==150&&modes[0].Checked&&KeyboardHook.Mode==KeyboardHook.AltMode.SystemDefault,"reset shortcuts");
                 Call(f.Tag,"SelectPage",2,true);
+                var styles=Walk(f).OfType<RadioButton>().ToArray();
+                var density=Walk(f).OfType<TrackBar>().Single();
+                Check(styles.Length==3&&styles[1].Checked&&density.Value==50,"balanced default");
+                styles[2].Checked=true;density.Value=78;
+                Check(Preferences.Read("LayoutStyle",0,2)==2&&Preferences.Read("LayoutDensity",0,100)==78,"layout saved");
+                Call(f.Tag,"ResetPage");
+                Check(styles[1].Checked&&density.Value==50&&(int)Field(o,"layoutStyle")==1,"layout reset");
                 Walk(f).OfType<CheckBox>().First().Checked=false;
                 Walk(f).OfType<NumericUpDown>().Single().Value=330;
                 Check(!(bool)Field(o,"remember")&&(int)Field(o,"minPreview")==330,"live options");

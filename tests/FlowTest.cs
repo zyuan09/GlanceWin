@@ -13,6 +13,11 @@ class FlowTest{
  static void Frame(){System.Threading.Thread.Sleep(205);Call("Frame");}
  static void Wheel(int delta){Call("OnMouseWheel",new MouseEventArgs(MouseButtons.None,0,0,0,delta));}
  [STAThread]static void Main(){
+ foreach(int hz in new[]{60,90,120,144,165,180,240}){
+     double period=1000.0/hz;
+     Check(Math.Abs(Overview.NextDeadline(period,period,period+.1)-2*period)<.001,"frame cadence");
+     Check(Math.Abs(Overview.NextDeadline(period,period,period*5.5)-period*6)<.001,"skip backlog");
+ }
  var window=new Size(1574,1035);
  Check(Overview.BadPreview(new Size(106,106),window),"icon-sized DWM");
  Check(Overview.BadPreview(Size.Empty,window),"missing DWM");
@@ -45,6 +50,20 @@ class FlowTest{
  var centers=new PointF[n];var sizes=new Size[n];
  for(int i=0;i<n;i++){sizes[i]=new Size(rng.Next(300,2100),rng.Next(400,1100));centers[i]=new PointF(.5f,.5f);}
  var cells=Overview.Flow(area,sizes,centers,20,min);Check(cells.Length==n,"length");
+ foreach(bool grid in new[]{false,true}){
+     var rows=Overview.Rows(area,sizes,centers,48,72,min,grid);
+     Check(rows.Length==n,"row count");
+     for(int i=0;i<n;i++){
+         var box=rows[i];var fit=Overview.Fit(box,sizes[i]);
+         Check(box.Left>=area.Left&&box.Right<=area.Right&&box.Top>=area.Top&&box.Height<=area.Height,"row bounds");
+         Check(fit.Width+1>=Math.Min(min,Math.Min(area.Width,area.Height*(double)sizes[i].Width/sizes[i].Height)),"row minimum");
+         if(grid)Check(box.Size==rows[0].Size,"uniform grid");
+         for(int j=0;j<i;j++){
+             var other=rows[j];
+             Check(box.Right+48<=other.Left||other.Right+48<=box.Left||box.Bottom+72<=other.Top||other.Bottom+72<=box.Top,"row gap");
+         }
+     }
+ }
  for(int i=0;i<n;i++){
  var r=Overview.Fit(cells[i],sizes[i]);
  Check(r.Width+1>=Math.Min(min,Math.Min(area.Width,area.Height*(double)sizes[i].Width/sizes[i].Height)),"width");
@@ -53,7 +72,7 @@ class FlowTest{
  }
  runs++;
  }
- Console.WriteLine(runs+" flow layouts passed");
+ Console.WriteLine(runs+" natural, balanced and grid layout sets passed");
  using(o=new Overview()){
  var handle=o.Handle;o.Bounds=new Rectangle(0,0,1100,680);
  Set(o,"pad",12);Set(o,"margin",42);Set(o,"ms",0);Set(o,"moveMs",0);Set(o,"minPreview",360);
@@ -86,7 +105,7 @@ class FlowTest{
  // Compare entry and cancellation at the same point on both timelines.
  Set(o,"entryWindow",tiles[0]);Set(o,"anchor",new PointF(580,315));
  Set(o,"exitKind",Enum.Parse(Get(o,"exitKind").GetType(),"Cancel"));
- Set(o,"exitSpan",1000);Set(o,"initialGlass",1.0);Set(o,"reverse",false);
+ Set(o,"exiting",true);Set(o,"exitSpan",1000);Set(o,"initialGlass",1.0);Set(o,"reverse",false);
  Set(o,"end",2);
  for(int j=0;j<2;j++){
      var t=tiles[j];Set(t,"local",j==0);Set(t,"onscreen",true);

@@ -96,13 +96,13 @@ internal sealed partial class Overview {
             Highlight(ClientRectangle.Contains(PointToClient(Cursor.Position))?At(PointToClient(Cursor.Position).X):-1);
         }
         readonly ToolTip tip=new ToolTip();
-        readonly Timer pulse=new Timer{Interval=15};
+        readonly FrameClock pulse;
         readonly Stopwatch clock=new Stopwatch();
         readonly float[] zoom,initial;
         readonly Bitmap[] sprites;
         IntPtr layer;
         public DockStrip(Overview owner,DockApp[] apps,int pixels){
-            host=owner;items=apps;size=pixels;
+            host=owner;items=apps;size=pixels;pulse=new FrameClock(owner);
             double scale=pixels/(double)host.iconSize;
             step=size+(int)Math.Round(20*scale);
             lift=(int)Math.Round(4*scale);
@@ -160,11 +160,13 @@ internal sealed partial class Overview {
             }
         }
         // Bake the shadow once from the icon silhouette, leaving the icon colours unchanged.
-        internal static Bitmap Sprite(Bitmap icon){
-            var sprite=new Bitmap(64,64,PixelFormat.Format32bppPArgb);
+        internal static Bitmap Sprite(Bitmap icon,int pixels=48){
+            int side=pixels*4/3;
+            var sprite=new Bitmap(side,side,PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(sprite))
             using(var attr=new ImageAttributes()){
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                g.ScaleTransform(pixels/48f,pixels/48f);
                 var matrix=new ColorMatrix{Matrix00=0,Matrix11=0,Matrix22=0,Matrix33=.022f};
                 attr.SetColorMatrix(matrix);
                 for(int y=-4;y<=4;y+=2)for(int x=-4;x<=4;x+=2){

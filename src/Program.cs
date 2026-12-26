@@ -7,11 +7,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("1.1.2")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.9")]
 [assembly: System.Reflection.AssemblyTitle("Glance")]
 [assembly: System.Reflection.AssemblyProduct("Glance")]
-[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.9.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.9.0")]
 
 internal static class Glance {
     internal static readonly string Version=typeof(Glance).Assembly.GetName().Version.ToString(3);
@@ -72,7 +72,7 @@ internal static class Glance {
                 try{overview.BeginInvoke(new Action(overview.Options));}catch(InvalidOperationException){}
             },null,Timeout.Infinite,false);
             menu.MenuItems.Add("-");
-            menu.MenuItems.Add("退出并恢复 Win 键",delegate { Application.ExitThread(); });
+            menu.MenuItems.Add("退出并恢复系统快捷键",delegate { Application.ExitThread(); });
             tray.Icon=art;
             tray.Text="Glance "+Version+" · "+mode+" · 单按 Win 打开窗口概览";
             tray.ContextMenu=menu;

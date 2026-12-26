@@ -10,7 +10,7 @@ class CheckLayout{
  static void Validate(Control c){
     foreach(Control item in c.Controls){
         if(item is NumericUpDown||item is ListView){continue;}
-        if(item is Button||item is CheckBox||item is Label){
+        if(item is Button||item is CheckBox||item is RadioButton||item is Label){
             total++;
             var size=TextRenderer.MeasureText(item.Text,item.Font,new Size(item.Width-2,300),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
             if(size.Height>item.Height-2||size.Width>item.Width ||item.Left<0||item.Right>c.ClientSize.Width||item.Top<0||item.Bottom>c.ClientSize.Height){
@@ -36,7 +36,7 @@ class CheckLayout{
    foreach(int dpi in new[]{96,120,144,168,192}){
       adjust.Invoke(layout,new object[]{dpi,false});
       f.ClientSize=new Size(774*dpi/96,542*dpi/96);
-      for(int n=0;n<6;n++){
+      for(int n=0;n<10;n++){
          select.Invoke(layout,new object[]{n,false});
          Application.DoEvents();Validate(f);
          if(dpi==96){

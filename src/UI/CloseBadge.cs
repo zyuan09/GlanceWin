@@ -71,7 +71,7 @@ internal sealed partial class Overview {
     readonly System.Windows.Forms.Timer checkClose=new System.Windows.Forms.Timer{Interval=70};
     void HideBadge(){if(badge!=null&&badge.Showing)badge.Conceal();}
     void HoverClose(int n){
-        if(n<first||n>=end||exiting||reveal<1||closingWindow!=IntPtr.Zero){HideBadge();return;}
+        if(n<first||n>=end||tiles[n].group!=null||exiting||reveal<1||closingWindow!=IntPtr.Zero){HideBadge();return;}
         Tile t=tiles[n];
         if(badge!=null&&badge.Showing&&badge.target==t.hwnd)return;
         int h=Math.Max(26,Math.Min(42,pad*3)),w=h*4/3;
@@ -84,17 +84,30 @@ internal sealed partial class Overview {
         if(!Visible||exiting||closingWindow!=IntPtr.Zero||!selected||index>=tiles.Count)return;
         Tile t=tiles[index];uint pid;
         if(t.hwnd!=hwnd||!IsWindowVisible(hwnd)||GetWindowThreadProcessId(hwnd,out pid)==0||pid!=t.pid)return;
-        HideBadge();Pick(-1);
+        StopGroupTimer();HideBadge();Pick(-1);
         if(!IsWindowEnabled(hwnd)){Dismiss(GetLastActivePopup(hwnd));return;}
         if(!PostMessage(hwnd,0x112,new IntPtr(0xF060),IntPtr.Zero)){
             Dismiss(hwnd);return;
         }
         closingWindow=hwnd;closeStart=Environment.TickCount;checkClose.Start();
     }
+    // Some apps activate another group member while destroying the closed window.
+    bool GroupClosePending{
+        get{return expanded!=null&&closingWindow!=IntPtr.Zero&&unchecked(Environment.TickCount-closeStart)<350;}
+    }
+    bool ClosingInGroup(IntPtr foreground){
+        return GroupClosePending&&
+            (foreground==IntPtr.Zero||tiles.Exists(t=>t.hwnd==foreground&&InExpandedGroup(t)&&SameWindow(t.hwnd,t.pid)));
+    }
     void CheckClosed(){
         IntPtr h=closingWindow;
         if(h==IntPtr.Zero||!Visible||exiting){StopChecking();return;}
+        var foreground=GetForegroundWindow();
+        if(expanded!=null&&foreground!=Handle&&!ClosingInGroup(foreground)){
+            Dismiss(IntPtr.Zero);return;
+        }
         if(!IsWindow(h)||!IsWindowVisible(h)){
+            if(foreground!=Handle&&ClosingInGroup(foreground))SetForegroundWindow(Handle);
             StopChecking();
             int n=tiles.FindIndex(delegate(Tile t){return t.hwnd==h;});
             if(n>=0){

@@ -66,11 +66,36 @@ internal sealed partial class Overview {
     [DllImport("kernel32.dll")]static extern IntPtr OpenProcess(uint access,bool inherit,int id);
     [DllImport("kernel32.dll")]static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern bool QueryFullProcessImageName(IntPtr process,int flags,StringBuilder path,ref int length);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr handle,out long created,out long exited,out long kernel,out long user);
+    struct PathEntry {internal long created;internal string path;}
+    static readonly Dictionary<int,PathEntry> imagePaths=new Dictionary<int,PathEntry>();
+    // UI lookups only. Tray dispatch and launch validation still read the path directly.
+    static string DisplayPath(int id){
+        var h=OpenProcess(0x1000,false,id);
+        if(h==IntPtr.Zero)return null;
+        try{
+            long created,exited,kernel,user;
+            if(!GetProcessTimes(h,out created,out exited,out kernel,out user)||created==0)return ReadImagePath(h);
+            PathEntry entry;
+            lock(imagePaths)if(imagePaths.TryGetValue(id,out entry)&&entry.created==created)return entry.path;
+            string path=ReadImagePath(h);
+            if(path!=null)lock(imagePaths){
+                if(imagePaths.Count>=256)imagePaths.Clear();
+                imagePaths[id]=new PathEntry{created=created,path=path};
+            }
+            return path;
+        }finally{CloseHandle(h);}
+    }
     static string ExePath(int id){
         var h=OpenProcess(0x1000,false,id);
         if(h==IntPtr.Zero)return null;
-        try{int len=32768;var buf=new StringBuilder(len);return QueryFullProcessImageName(h,0,buf,ref len)?buf.ToString():null;}
-        finally{CloseHandle(h);}
+        try{return ReadImagePath(h);}finally{CloseHandle(h);}
+    }
+    static string ReadImagePath(IntPtr h){
+        int len=512;var buf=new StringBuilder(len);
+        if(QueryFullProcessImageName(h,0,buf,ref len))return buf.ToString();
+        len=32768;buf.EnsureCapacity(len);
+        return QueryFullProcessImageName(h,0,buf,ref len)?buf.ToString():null;
     }
     static readonly int session=Process.GetCurrentProcess().SessionId;
     static Dictionary<string,HashSet<uint>> Processes(IEnumerable<DockApp> filter){

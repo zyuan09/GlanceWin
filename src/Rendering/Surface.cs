@@ -113,6 +113,7 @@ internal sealed partial class Overview {
                 old=SelectObject(dc,bmp);
             }finally{ReleaseDC(IntPtr.Zero,display);}
         }
+        public IntPtr DeviceContext{get{return dc;}}
         public Graphics GraphicsForDrawing(){return Graphics.FromHdc(dc);}
         public void ScaleTo(Graphics g,Rectangle src,Rectangle dest){
             var target=g.GetHdc();

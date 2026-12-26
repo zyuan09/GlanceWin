@@ -15,17 +15,38 @@ internal sealed partial class Overview {
             actual.Width>=3L*source.Width&&actual.Height>=3L*source.Height;
     }
     void PresentPreview(Tile t,Rectangle bounds,byte opacity){
+        if(!t.match&&!exiting)opacity=(byte)(opacity/5);
         var old=t.current;t.current=bounds;t.alpha=opacity;
         if(t.thumb!=IntPtr.Zero){
-            var p=new Props{flags=13,dest=new Rect(bounds),opacity=opacity,visible=1};
-            if(DwmUpdateThumbnailProperties(t.thumb,ref p)==0)return;
+            var dest=bounds;
+            if(Searching&&!exiting&&bounds.Top<searchFrame.Bottom+4&&bounds.Bottom>0){
+                int top=searchFrame.Bottom+4;
+                dest=Fit(new Rectangle(bounds.Left,top,bounds.Width,Math.Max(1,bounds.Bottom-top)),bounds.Size);
+                if(bounds.Bottom<=top)opacity=0;
+            }
+            if(t.group!=null&&!exiting){
+                if(groupStyle==1)dest=StackPreview(t,bounds,opacity);
+                else{
+                    GridPreview(t,bounds,opacity);
+                    dest=Fit(GroupPart(bounds,0,t.group.Count),t.source);
+                }
+            }
+            if(PaintCard(t,dest,opacity))return;
             StartFallback(t);
         }
         if(!old.IsEmpty&&old!=bounds)Invalidate(IconBounds(old));
         Invalidate(IconBounds(bounds));
     }
+    struct PreviewMeasurement {
+        public uint pid;
+        public Size bounds,source;
+        public bool minimized;
+    }
+    readonly System.Collections.Generic.Dictionary<IntPtr,PreviewMeasurement> previewSizes=
+        new System.Collections.Generic.Dictionary<IntPtr,PreviewMeasurement>();
     Size PreviewSize(Tile t){
-        Size s,actual=t.desktop.Size;
+        if(!t.source.IsEmpty)return t.source;
+        Size actual=t.desktop.Size;
         if(t.minimized){
             var placement=new Placement{length=Marshal.SizeOf(typeof(Placement))};
             if(GetWindowPlacement(t.hwnd,ref placement)){
@@ -33,10 +54,25 @@ internal sealed partial class Overview {
                 actual=new Size(r.r-r.l,r.b-r.t);
             }
         }
-        if(!t.fallback&&(t.thumb!=IntPtr.Zero||DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb)==0)&&
-           DwmQueryThumbnailSourceSize(t.thumb,out s)==0&&!BadPreview(s,actual))return s;
-        t.ReleaseThumb();t.fallback=true;
-        return actual.Width>0&&actual.Height>0?actual:new Size(960,600);
+        if(actual.Width<=0||actual.Height<=0){
+            Rect r;
+            if(!t.minimized&&GetWindowRect(t.hwnd,out r))actual=new Size(r.r-r.l,r.b-r.t);
+        }
+        t.measuredBounds=actual;
+        PreviewMeasurement prior;
+        if(previewSizes.TryGetValue(t.hwnd,out prior)&&prior.pid==t.pid&&prior.bounds==actual&&prior.minimized==t.minimized)
+            return t.source=prior.source;
+        return t.source=actual.Width>0&&actual.Height>0?actual:new Size(960,600);
+    }
+    bool MeasurePreview(Tile t){
+        Size s;
+        if(DwmQueryThumbnailSourceSize(t.thumb,out s)!=0||BadPreview(s,t.measuredBounds)){
+            previewSizes.Remove(t.hwnd);t.ReleaseThumb();t.fallback=true;return false;
+        }
+        if(previewSizes.Count>=256&&!previewSizes.ContainsKey(t.hwnd))previewSizes.Clear();
+        previewSizes[t.hwnd]=new PreviewMeasurement{pid=t.pid,bounds=t.measuredBounds,minimized=t.minimized,source=s};
+        t.source=s;
+        return true;
     }
     static bool SameWindow(IntPtr h,uint pid){
         uint current;

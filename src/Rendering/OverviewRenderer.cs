@@ -30,7 +30,20 @@ internal sealed partial class Overview {
         if(dim>0)using(var shade=new SolidBrush(Color.FromArgb((dim*255+50)/100,18,24,34)))g.FillRectangle(shade,output);
     }
 
-    void DropScene(){releaseScene.Stop();if(scene!=null){scene.Dispose();scene=null;}}
+    CompositionLayer composition;
+    bool triedComposition;
+    void ReleaseComposition(){
+        if(composition!=null){composition.Dispose();composition=null;}
+    }
+    bool BlendWallpaper(int blend){
+        if(composition==null)return false;
+        try{composition.SetAlpha(255-blend);return true;}
+        catch(COMException){ReleaseComposition();return false;}
+    }
+    void DropScene(){
+        ReleaseComposition();triedComposition=false;checkScene.Stop();
+        if(scene!=null){scene.Dispose();scene=null;}
+    }
     void PaintWall(Graphics g,Rectangle r){
         Surface wall;
         if(walls.TryGetValue(Bounds,out wall))wall.Blit(g,r,255);
@@ -42,6 +55,16 @@ internal sealed partial class Overview {
             if(!wall.Composite(g,ClientSize,frost,shadePercent))
                 PaintGlass(g,wall,ClientSize,r,r.Location,frost,shadePercent);
         }else PaintWall(g,r);
+    }
+    static Surface BuildScene(Surface wall,Size size,int amount,int dim){
+        var result=new Surface(size);
+        try{
+            using(var g=result.GraphicsForDrawing()){
+                if(!wall.Composite(g,size,amount,dim))
+                    PaintGlass(g,wall,size,new Rectangle(Point.Empty,size),Point.Empty,amount,dim);
+            }
+            return result;
+        }catch{result.Dispose();throw;}
     }
     void DrawUnavailable(Graphics g,Rectangle r){
         for(int i=first;i<end;i++){
@@ -64,7 +87,25 @@ internal sealed partial class Overview {
     }
     int BorderWidth {get{return Math.Max(2,pad/5);}}
     Rectangle Outline(Rectangle b){int d=BorderWidth+2;return Rectangle.Inflate(b,d,d);}
+    readonly System.Windows.Forms.Timer cueTimer=new System.Windows.Forms.Timer{Interval=20};
+    readonly Stopwatch cueClock=new Stopwatch();
+    Rectangle cueBox;
+    void ShowEntryCue(){
+        if(switching||selected||Searching||ms==0||entryWindow==null||!entryWindow.onscreen||!entryWindow.Ready)return;
+        cueBox=Drawn(entryWindow);
+        cueClock.Restart();cueTimer.Start();InvalidateBorder(cueBox);
+    }
+    void StopEntryCue(){
+        if(!cueTimer.Enabled)return;
+        cueTimer.Stop();cueClock.Reset();InvalidateBorder(cueBox);
+    }
     void DrawSelection(Graphics g){
+        DrawSearch(g);
+        if(cueTimer.Enabled&&!selected){
+            double t=Math.Min(1,cueClock.Elapsed.TotalMilliseconds/380);
+            using(var pen=new Pen(Color.FromArgb((int)(185*(1-t)*(1-t)),Color.White),BorderWidth))
+                g.DrawRectangle(pen,Outline(cueBox));
+        }
         if(entering||scrolling||moving||!selected||index<first||index>=end||reveal<1)return;
         Rectangle b=Drawn(tiles[index]);
         var outline=Outline(b);
@@ -82,15 +123,29 @@ internal sealed partial class Overview {
         g.Restore(state);
     }
     protected override void OnPaint(PaintEventArgs e){
+        if(!animationBusy)RefreshIcons();
         var r=e.ClipRectangle;
-        if(reveal<1)PaintWall(e.Graphics,r);
+
         
         if(scene==null){
             try{
                 sceneBounds=Bounds;scene=new Surface(ClientSize);
                 using(var g=scene.GraphicsForDrawing())PaintScene(g,ClientRectangle);
-            }catch(OutOfMemoryException){DropScene();PaintScene(e.Graphics,r);DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);return;}
+            }catch(OutOfMemoryException){DropScene();PaintScene(e.Graphics,r);DrawGroups(e.Graphics);DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);return;}
         }
-        scene.Blit(e.Graphics,r,(int)(255*reveal));DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);
+        int blend=(int)(255*reveal);
+        Surface wall;
+        if(!triedComposition&&walls.TryGetValue(Bounds,out wall)){
+            triedComposition=true;
+            composition=CompositionLayer.Create(Handle,wall,Bounds,255-blend);
+        }
+        // Keep the frosted scene in the window DC. DWM composites the sharp
+        // wallpaper above it, below the live thumbnails, without repainting it.
+        if(BlendWallpaper(blend))scene.Blit(e.Graphics,r,255);
+        else{
+            if(blend<255)PaintWall(e.Graphics,r);
+            scene.Blit(e.Graphics,r,blend);
+        }
+        DrawGroups(e.Graphics);DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);
     }
 }

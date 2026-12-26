@@ -30,7 +30,7 @@ internal sealed partial class Overview {
     }
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     void PrepareEntry(){
-        // Register back to front before spatial sorting. The active app is drawn last.
+        // Resolve the two desktop anchors before spatial sorting. Register after layout.
         entryWindow=tiles.Find(delegate(Tile t){return t.hwnd==previous;});
         if(entryWindow==null&&previous!=IntPtr.Zero){
             IntPtr owner=GetAncestor(previous,3);
@@ -45,15 +45,11 @@ internal sealed partial class Overview {
                 }
             }
         }
-        for(int i=tiles.Count-1;i>=0;i--){
-            Tile t=tiles[i];
-            if(t!=entryWindow)DwmRegisterThumbnail(Handle,t.hwnd,out t.thumb);
-        }
-        if(entryWindow!=null)DwmRegisterThumbnail(Handle,entryWindow.hwnd,out entryWindow.thumb);
     }
     bool moving;
     int moveMs;
     void Rearrange(){
+        StopGroupTimer();RestoreCatalog();last=Cursor.Position;
         RefreshDock();DockFrame();
         if(tiles.Count==0&&strip==null){ForgetSlots();Dismiss(IntPtr.Zero);return;}
         index=Math.Max(0,Math.Min(index,tiles.Count-1));
@@ -62,6 +58,7 @@ internal sealed partial class Overview {
     }
     double moveGlass;
     void BeginMove(){
+        if(arrangingCards){foreach(var t in tiles)if(t.Ready)PresentPreview(t,t.preview,255);return;}
         moveGlass=reveal;
         bool changed=false;
         for(int i=first;i<end;i++){
@@ -82,6 +79,7 @@ internal sealed partial class Overview {
         MoveFrame();
     }
     void MoveFrame(){
+        if(cardMotion!=null){CardFrame();return;}
         double x=Math.Min(1,watch.Elapsed.TotalMilliseconds/Math.Max(moveMs,1));
         double f=Ease(x);
         if(moveGlass<1){reveal=moveGlass+(1-moveGlass)*f;RefreshFrame(x>=1);}
@@ -93,7 +91,7 @@ internal sealed partial class Overview {
             PresentPreview(t,b,a);
         }
         if(x>=1){
-            EndMotion();last=Cursor.Position;
+            EndMotion();last=Cursor.Position;if(allTiles.Count>0)Invalidate();
             if(selected)InvalidateBorder(Drawn(tiles[index]));
         }
     }
@@ -111,6 +109,7 @@ internal sealed partial class Overview {
         double x=Math.Min(1,watch.Elapsed.TotalMilliseconds/185.0);
         int y=scrollStart+(int)Math.Round((scrollGoal-scrollStart)*(1-Math.Pow(1-x,3)));
         if(y!=scrollY){
+            if(allTiles.Count>0){cluster.Offset(0,scrollY-y);Invalidate();}
             scrollY=y;
             foreach(Tile t in tiles){
                 if(t.thumb==IntPtr.Zero&&t.cell.IntersectsWith(ClientRectangle))Invalidate(t.cell);
@@ -120,7 +119,7 @@ internal sealed partial class Overview {
             UpdateTiles(1);
         }
         if(x>=1){
-            EndMotion();last=Cursor.Position;
+            EndMotion();last=Cursor.Position;if(allTiles.Count>0)Invalidate();
             if(selected)InvalidateBorder(Drawn(tiles[index]));
         }
     }
@@ -144,7 +143,7 @@ internal sealed partial class Overview {
         return playhead;
     }
     bool entering;
-    void EndMotion(){ResetPlayback();entering=false;scrolling=false;moving=false;
+    void EndMotion(){FinishCards();ResetPlayback();entering=false;scrolling=false;moving=false;
         animation.Stop();watch.Stop();
         if(precision){timeEndPeriod(1);precision=false;}
     }
@@ -156,7 +155,10 @@ internal sealed partial class Overview {
     int lastBlend=-1;
     void RefreshFrame(bool finish){
         DockFrame();int blend=(int)(255*reveal);
-        if(finish || lastBlend!=blend){Invalidate();lastBlend=blend;}
+        if(finish||lastBlend!=blend){
+            if(!BlendWallpaper(blend)||finish)Invalidate();
+            lastBlend=blend;
+        }
     }
     void Frame(){
         if(exiting){ExitFrame();return;}if(scrolling){ScrollFrame();return;}if(moving){MoveFrame();return;}
@@ -173,7 +175,7 @@ internal sealed partial class Overview {
         reveal=x*x*(3-2*x);
         UpdateTiles(x,Math.Min(span,elapsed),span);
         RefreshFrame(elapsed>=span);
-        if(!reverse&&elapsed>=span){last=Cursor.Position;EndMotion();}
+        if(!reverse&&elapsed>=span){last=Cursor.Position;EndMotion();ShowEntryCue();}
     }
     void UpdateTiles(double time,double lead=-1,double span=1){
         if(lead<0)lead=time;
@@ -181,7 +183,7 @@ internal sealed partial class Overview {
         for(int i=end-1;i>=first;i--){
             Tile t=tiles[i];if(!t.Ready)continue;
             if(time>=1&&lead>=span&&!reverse&&t.enteringOffscreen){
-                t.enteringOffscreen=false;t.ReleaseThumb();t.current=Rectangle.Empty;continue;
+                t.enteringOffscreen=false;ReleasePreview(t);continue;
             }
             if(t!=entryWindow)EntryFrame(t,time);
         }
@@ -243,9 +245,20 @@ internal sealed partial class Overview {
     void CancelOverview(){ReturnTo(previous,ExitKind.Cancel);}
     void ReturnTo(IntPtr target,ExitKind kind=ExitKind.Select){
         if(!Visible||leaving)return;
+        if(cardMotion!=null){
+            foreach(var m in cardMotion){
+                if(tiles.Contains(m.tile)){m.tile.current=m.tile.visual;m.tile.alpha=m.tile.visualAlpha;}
+                else m.tile.ReleaseThumb();
+            }
+            cardMotion=null;
+        }
+        if(expanded!=null)foreach(var t in allTiles)if(!InExpandedGroup(t))t.ReleaseThumb();
+        StopSwitch();StopGroupTimer();searchBox.Visible=false;
+        foreach(var tile in tiles)tile.match=true;
+        foreach(var head in tiles)if(head.group!=null)for(int i=1;i<head.group.Count;i++)head.group[i].ReleaseThumb();
         if(exiting){
             if(target==destination&&kind==exitKind){reverse=false;return;}
-            exiting=false;
+            ResetHandoff(true);exiting=false;
         }
         if(kind==ExitKind.Cancel&&entering&&exitMs>0){tickTime=watch.Elapsed.TotalMilliseconds;reverse=true;return;}
         if(exitMs==0||(end==first&&!DockClicking)){Dismiss(target);return;}
@@ -255,7 +268,7 @@ internal sealed partial class Overview {
         exitSpan=DockClicking?Math.Min(220,exitMs):Math.Max(1,(int)Math.Round(exitMs*(.4+.6*progress)));
         for(int i=first;i<end;i++){
             Tile t=tiles[i];
-            t.from=t.current;t.startAlpha=t.alpha;
+            t.from=t.group!=null&&!t.visual.IsEmpty?t.visual:t.current;t.startAlpha=t.alpha;
             if(!t.Ready)continue;
             if(kind==ExitKind.Cancel){
                 if(t.origin.IsEmpty)SetOrigin(t);
@@ -266,12 +279,13 @@ internal sealed partial class Overview {
             var origin=t.origin;bool local=t.local;
             SetReturnPosition(t);targetBounds=t.origin;targetLocal=t.local;
             t.origin=origin;t.local=local;
+            PlanHandoff(t);
             // The last registered DWM thumbnail stays above the fading previews.
             if(t.thumb!=IntPtr.Zero&&end>1){
                 IntPtr front;
                 if(DwmRegisterThumbnail(Handle,t.hwnd,out front)==0){
                     var p=new Props{flags=13,dest=new Rect(t.from),opacity=t.startAlpha,visible=1};
-                    if(DwmUpdateThumbnailProperties(front,ref p)==0){t.ReleaseThumb();t.thumb=front;}
+                    if(DwmUpdateThumbnailProperties(front,ref p)==0){t.ReleaseThumb();t.thumb=front;t.layer=++lastLayer;}
                     else DwmUnregisterThumbnail(front);
                 }
             }
@@ -290,7 +304,9 @@ internal sealed partial class Overview {
         if(DockClicking&&strip.Pending&&!reverse)playhead=Math.Min(playhead,exitSpan*.29);
         double x=playhead/exitSpan;
         if(DockClicking)strip.SetClickTime(x);
-        double f=Ease(x);
+        bool aligned=AdvanceHandoff(x);
+        if(!exiting)return;
+        double f=Ease(handoff==null?x:Math.Min(1,x/AlignedAt));
         double span=EntrySpan(),remaining=(1-x)*span;
         double glass=exitKind==ExitKind.Cancel?Math.Min(1,remaining):1-x;
         reveal=initialGlass*glass*glass*(3-2*glass);
@@ -310,15 +326,20 @@ internal sealed partial class Overview {
             PresentPreview(t,b,nextAlpha);
         }
         RefreshFrame(x>=1);
+        if(handoff!=null){
+            double cover=aligned?DesktopCover(x):1;
+            if(Opacity!=cover)Opacity=cover;
+        }
 
         if(reverse&&x<=0&&rate<=0){
             if(DockClicking)strip.RestoreClick();
+            ResetHandoff(true);
             exiting=false;destination=IntPtr.Zero;EndMotion();maintenance.Start();
             last=Cursor.Position;progress=1;Invalidate();
             foreach(Tile t in tiles)if(t.enteringOffscreen){t.enteringOffscreen=false;PositionTile(t);}
-            BeginMove();return;
+            if(Searching)SearchWindows();else BeginMove();return;
         }
-        if(!reverse&&x>=1){Update();Dismiss(destination);}
+        if(!reverse&&x>=1){Update();Dismiss(aligned?IntPtr.Zero:destination);}
     }
 
     internal static Rectangle Interpolate(Rectangle a,Rectangle b,double t){

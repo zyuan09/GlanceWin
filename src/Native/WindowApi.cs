@@ -34,8 +34,20 @@ internal sealed partial class Overview {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h,int attr,out int value,int n);
+#if PERF_TEST
+    static int registrations,releases,updates;
+    [DllImport("dwmapi.dll",EntryPoint="DwmRegisterThumbnail")] static extern int NativeRegister(IntPtr target,IntPtr source,out IntPtr id);
+    [DllImport("dwmapi.dll",EntryPoint="DwmUpdateThumbnailProperties")] static extern int NativeUpdate(IntPtr id,ref Props props);
+    [DllImport("dwmapi.dll",EntryPoint="DwmUnregisterThumbnail")] static extern int NativeRelease(IntPtr id);
+    static int DwmRegisterThumbnail(IntPtr target,IntPtr source,out IntPtr id){
+        int hr=NativeRegister(target,source,out id);if(hr==0)registrations++;return hr;
+    }
+    static int DwmUpdateThumbnailProperties(IntPtr id,ref Props props){updates++;return NativeUpdate(id,ref props);}
+    static int DwmUnregisterThumbnail(IntPtr id){releases++;return NativeRelease(id);}
+#else
     [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr target,IntPtr source,out IntPtr id);
-    [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr id,out Size s);
     [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr id,ref Props props);
     [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr id);
+#endif
+    [DllImport("dwmapi.dll")] static extern int DwmQueryThumbnailSourceSize(IntPtr id,out Size s);
 }
