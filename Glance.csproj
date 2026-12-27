@@ -24,4 +24,8 @@
     <None Include="assets\Glance.manifest"/><Content Include="assets\Glance.ico"/>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="BuildTaskbar" AfterTargets="Build">
+    <Exec Command="call native\build.cmd" />
+    <Copy SourceFiles="bin\Glance.Taskbar.dll" DestinationFolder="$(OutputPath)" />
+  </Target>
 </Project>

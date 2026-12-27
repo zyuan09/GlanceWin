@@ -40,6 +40,11 @@ internal sealed partial class Overview {
         var layout=(SettingsLayout)preferences.Tag;
         layout.SelectPage(0,false);
         var mode=preferences.Controls.Find("PictureMode",true).OfType<ComboBox>().Single();
+        var system=(Button)preferences.Controls.Find("SystemWallpaper",true).Single();
+        var fixedImage=(Button)preferences.Controls.Find("FixedImage",true).Single();
+        var source=(Label)preferences.Controls.Find("BackgroundSource",true).Single();
+        if(system.BackColor!=Color.White||fixedImage.BackColor!=blue||!source.Text.Contains(Path.GetFileName(path)))
+            throw new Exception("fixed image indicator");
         var first=walls[screen];
         mode.SelectedIndex=1;
         WaitBackground(()=>walls[screen]!=first,"mode reload");
@@ -49,12 +54,16 @@ internal sealed partial class Overview {
         File.Delete(path);
         var prior=walls[screen];Warm();
         WaitBackground(()=>pictureUnavailable&&walls[screen]!=prior,"system fallback");
+        if(!source.Text.Contains("当前显示系统壁纸")||fixedImage.BackColor!=blue)
+            throw new Exception("fallback indicator");
         using(var sample=new Bitmap(50,50))sample.Save(path,ImageFormat.Png);
         prior=walls[screen];Warm();
         WaitBackground(()=>!pictureUnavailable&&walls[screen]!=prior,"manual recovery");
         prior=walls[screen];
         preferences.Controls.Find("ResetPage",true).OfType<Button>().Single().PerformClick();
         WaitBackground(()=>backgroundPath==""&&pictureMode==0&&walls[screen]!=prior,"system reset");
+        if(system.BackColor!=blue||fixedImage.BackColor!=Color.White||!source.Text.Contains("跟随系统壁纸"))
+            throw new Exception("system wallpaper indicator");
         if(Preferences.BackgroundPath()!=""||mode.Enabled)throw new Exception("reset persistence");
         preferences.Close();
     }

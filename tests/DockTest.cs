@@ -54,12 +54,34 @@ class DockTest {
             Check(!Overview.TrayName(a,"微信"),"aliases limited to Weixin");
             using(var o=new Overview()){
                 o.Options();var f=(Form)Field(o,"preferences");
+                for(int old=0;old<=7;old++){
+                    Preferences.Save("TaskbarExtensions",old);
+                    using(var saved=new TaskbarExtension())Check(saved.Choices==(old&6),"legacy taskbar options");
+                }
+                Preferences.Save("TaskbarExtensions",0);
+                Call(f.Tag,"SelectPage",12,true);
+                Check(Walk(f).OfType<CheckBox>().Count()==2,"only taskbar button switches");
+                foreach(var t in Walk(f).OfType<CheckBox>())t.Checked=true;
+                Check(o.taskbar.Status=="已启用"&&o.taskbar.Choices==6&&Preferences.Read("TaskbarExtensions",0,7)==6,"taskbar options");
+                Call(f.Tag,"ResetPage");
+                Check(o.taskbar.Status=="未启用"&&o.taskbar.Choices==0&&Preferences.Read("TaskbarExtensions",7,7)==0,"reset taskbar");
                 Call(f.Tag,"SelectPage",11,true);
                 var placement=Walk(f).OfType<ComboBox>().ToArray();
                 placement[0].SelectedIndex=3;placement[1].SelectedIndex=0;
                 var edgeToggles=Walk(f).OfType<CheckBox>().ToDictionary(t=>t.AccessibleName);
                 edgeToggles["Wi-Fi"].Checked=false;
                 Check(Preferences.Read("EdgeWifi",1,1)==0&&(bool)Field(o,"edgeVolume"),"wifi independent");
+                edgeToggles["显示边缘状态栏"].Checked=false;
+                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled&&
+                    edgeToggles["显示边缘状态栏"].Enabled,"edge controls disabled");
+                Call(f.Tag,"SelectPage",11,false);
+                placement=Walk(f).OfType<ComboBox>().ToArray();
+                edgeToggles=Walk(f).OfType<CheckBox>().ToDictionary(t=>t.AccessibleName);
+                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled,"edge disabled after reopen");
+                edgeToggles["显示边缘状态栏"].Checked=true;
+                Check(placement.All(c=>c.Enabled)&&placement[0].SelectedIndex==3&&placement[1].SelectedIndex==0&&
+                    edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["Wi-Fi"].Checked&&edgeToggles["音量"].Enabled&&edgeToggles["音量"].Checked,
+                    "edge options restored");
                 edgeToggles["音量"].Checked=false;
                 edgeToggles["显示边缘状态栏"].Checked=false;
                 Check(Preferences.Read("EdgeVolume",1,1)==0,"volume saved");
@@ -68,11 +90,29 @@ class DockTest {
                 Call(f.Tag,"ResetPage");
                 Check((bool)Field(o,"edgeWifi")&&(bool)Field(o,"edgeVolume")&&Preferences.Read("EdgeWifi",0,1)==1&&Preferences.Read("EdgeVolume",0,1)==1,"edge item defaults");
                 Check((bool)Field(o,"edgeEnabled")&&(int)Field(o,"edgeSide")==0&&(int)Field(o,"edgeAlign")==2,"edge defaults");
+                Preferences.Save("GroupStyle",0);
+                using(var legacy=new Overview()){
+                    Check(!(bool)Field(legacy,"groupEnabled")&&(int)Field(legacy,"groupStyle")==1,"legacy grouping off");
+                }
+                Preferences.Save("GroupStyle",1);
                 Call(f.Tag,"SelectPage",7,true);
                 var count=Walk(f).OfType<NumericUpDown>().Single(c=>c.AccessibleName=="分组窗口数");
                 count.Value=7;
+                var grouping=Walk(f).OfType<CheckBox>().Single(c=>c.Text=="启用窗口分组");
+                var cycle=Walk(f).OfType<CheckBox>().Single(c=>c.Text=="滚轮轮换卡片");
+                var grid=Walk(f).OfType<RadioButton>().Single(c=>c.Text=="宫格组合");
+                grid.Checked=true;
+                Check(grouping.Checked&&!cycle.Enabled&&Preferences.Read("GroupStyle",0,2)==2,"independent grid style");
+                grouping.Checked=false;
+                Check(!count.Enabled&&!grid.Enabled&&grid.Checked,"group options disabled");
+                using(var saved=new Overview()){
+                    Check(!(bool)Field(saved,"groupEnabled")&&(int)Field(saved,"groupStyle")==2&&(int)Field(saved,"groupCount")==7,"group settings retained");
+                }
+                grouping.Checked=true;
+                Check(count.Enabled&&grid.Enabled&&grid.Checked&&!cycle.Enabled,"group options restored");
                 Check((int)Field(o,"groupCount")==7&&Preferences.Read("GroupCount",0,99)==7,"group count saved");
                 Call(f.Tag,"ResetPage");
+                Check(grouping.Checked&&!grid.Checked&&cycle.Enabled&&(int)Field(o,"groupStyle")==1,"group defaults");
                 Check(count.Value==5&&(int)Field(o,"groupCount")==5,"group count default");
                 Call(f.Tag,"SelectPage",9,true);
                 Walk(f).OfType<ComboBox>().Single().SelectedIndex=2;
@@ -92,7 +132,11 @@ class DockTest {
                 var wait=Walk(f).OfType<NumericUpDown>().Single();
                 var modes=Walk(f).OfType<RadioButton>().ToArray();
                 Check(!wait.Enabled&&modes[0].Checked,"system default");
-                modes[1].Checked=true;wait.Value=245;
+                var hint=Walk(f).Single(c=>c.Name=="AltShortcutHint");
+                modes[1].Checked=true;wait.Value=0;
+                Check(wait.Enabled&&hint.Text.Contains("立即展开")&&Preferences.Read("AltHold",150,3000)==0,"immediate overview hint");
+                wait.Value=245;
+                Check(hint.Text.Contains("切回上个窗口"),"quick switch hint");
                 Check(wait.Enabled&&Preferences.Read("AltHold",0,3000)==245&&KeyboardHook.Mode==KeyboardHook.AltMode.Glance,"alt live options");
                 modes[2].Checked=true;
                 Check(!wait.Enabled&&Preferences.Read("AltMode",0,2)==2,"disable shortcut");

@@ -1,4 +1,4 @@
-﻿#define ExeName "Glance.exe"
+#define ExeName "Glance.exe"
 #define AppVer GetVersionNumbersString("..\bin\Glance.exe")
 #define DisplayVer Copy(AppVer, 1, Len(AppVer)-2)
 #ifndef Smoke
@@ -62,6 +62,8 @@ en.RemoveWarning=Some startup entries could not be checked or removed. Please ch
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "..\bin\Glance.Taskbar.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bin\avifdec.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\third-party\avif\*.txt"; DestDir: "{app}\licenses\avif"; Flags: ignoreversion
 Source: "..\bin\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion

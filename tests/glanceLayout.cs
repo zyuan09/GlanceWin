@@ -40,7 +40,7 @@ class CheckLayout{
       var body=(Panel)Get(layout,"body");
       if((bool)Get(layout,"compact")!=compact)throw new Exception("wrong layout");
       f.ClientSize=surface.Size;
-      for(int n=0;n<12;n++){
+      for(int n=0;n<13;n++){
          select.Invoke(layout,new object[]{n,false});
          Application.DoEvents();Validate(f);
          if(f.ClientSize==surface.Size&&(body.VerticalScroll.Visible||body.HorizontalScroll.Visible))throw new Exception("unexpected scroll at "+dpi);

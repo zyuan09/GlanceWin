@@ -80,7 +80,7 @@ internal sealed partial class Overview : Form {
                 if(i<index)index--;removed=true;
             } if(removed)Rearrange();
         };
-        LoadRules();SetupExplorer();
+        ReadGrouping();LoadRules();SetupExplorer();
         holdMs=Preferences.Read("AltHold",150,3000);
         holdTimer.Tick+=delegate{ShowSwitch();};
         SetAltMode((KeyboardHook.AltMode)Preferences.Read("AltMode",0,2));
@@ -176,6 +176,7 @@ internal sealed partial class Overview : Form {
         if(IsDisposed||!IsHandleCreated)return;
         if(taskbarCreated!=0&&m.Msg==taskbarCreated){
             trayLayout=null;
+
             BeginInvoke(new Action(()=>{StopTrayTracking();UpdateTrayTracking();}));
         }else if(m.Msg==0x7e){
             animation.ResetDisplay();hoverTimer.ResetDisplay();
@@ -185,7 +186,7 @@ internal sealed partial class Overview : Form {
     }
     protected override void Dispose(bool disposing){
         if(disposing){
-            CloseEdge();StopRotation();
+            taskbar.Dispose();CloseEdge();StopRotation();
             DisposeTitle();
             foreach(var image in markerImages.Values)image.Dispose();
             markerImages.Clear();

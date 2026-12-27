@@ -7,11 +7,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.22")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.30")]
 [assembly: System.Reflection.AssemblyTitle("Glance")]
 [assembly: System.Reflection.AssemblyProduct("Glance")]
-[assembly: System.Reflection.AssemblyVersion("1.2.22.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.22.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.30.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.30.0")]
 
 internal static class Glance {
     internal static readonly string Version=typeof(Glance).Assembly.GetName().Version.ToString(3);
@@ -83,9 +83,11 @@ internal static class Glance {
                     MessageBox.Show("无法启用 Win 键映射，错误码 "+error,"Glance");
                     return;
                 }
+                if(overview.taskbar.Choices!=0)overview.taskbar.Apply();
                 tray.Visible=true; if(!background)overview.BeginInvoke(new Action(overview.Options));
                 Application.Run();
             } finally {
+
                 KeyboardHook.Stop();
 
                 listener.Unregister(null);tray.Visible=false;

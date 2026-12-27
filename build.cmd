@@ -1,5 +1,7 @@
 @echo off
 setlocal
+call "%~dp0native\build.cmd"
+if errorlevel 1 exit /b 1
 cd /d "%~dp0"
 if not exist bin mkdir bin
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"

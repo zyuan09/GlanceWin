@@ -5,7 +5,14 @@ using System.Drawing;
 using System.Windows.Forms;
 
 internal sealed partial class Overview {
-    int groupStyle=Preferences.Read("GroupStyle",1,2);
+    bool groupEnabled;
+    int groupStyle;
+    void ReadGrouping(){
+        // Older releases used style 0 for disabled.
+        int saved=Preferences.Read("GroupStyle",1,2);
+        groupEnabled=Preferences.Read("GroupEnabled",saved==0?0:1,1)!=0;
+        groupStyle=saved==2?2:1;
+    }
     const int DefaultGroupCount=5;
     int groupCount=Math.Max(2,Preferences.Read("GroupCount",DefaultGroupCount,99));
     int groupDelay=Preferences.Read("GroupDelay",300,3000);
@@ -75,7 +82,7 @@ internal sealed partial class Overview {
     }
     bool GroupLayout(ref Size[] sizes,ref PointF[] centers){
         bool focus=expanded!=null;
-        if(groupStyle==0||switching||Searching||(!focus&&tiles.Count<groupCount))return false;
+        if(!groupEnabled||groupStyle==0||switching||Searching||(!focus&&tiles.Count<groupCount))return false;
         var hidden=new HashSet<Tile>();
         if(focus){
             // Keep the expanded view open even when closing windows drops it below the threshold.
