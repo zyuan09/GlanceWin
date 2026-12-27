@@ -41,7 +41,13 @@ internal static class Preferences {
         }catch(Exception e){Trace.TraceWarning("Settings read: {0}",e.GetType().Name);}
         return fallback;
     }
-    internal static void Save(string key,int value){
+    internal static string BackgroundPath(){return ReadString("BackgroundImagePath");}
+    internal static string ReadString(string name){
+        try{
+            return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\"+Path,name,"") as string??"";
+        }catch(Exception e){Trace.TraceWarning("Background path: {0}",e.GetType().Name);return "";}
+    }
+    internal static void Save(string key,object value){
         try{Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\"+Path,key,value);}
         catch{MessageBox.Show("未能保存偏好设置，本次运行仍然生效。","Glance");}
     }

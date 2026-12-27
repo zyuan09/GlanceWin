@@ -17,7 +17,6 @@ internal sealed partial class Overview {
     string expanded;
     int oldScroll;
     Rectangle cluster;
-    bool browsingAll;
     void StopGroupTimer(){groupTimer.Stop();waitingGroup=null;}
     void GroupHover(int n){
         if(switching||Searching||exiting||closingWindow!=IntPtr.Zero)return;
@@ -72,11 +71,11 @@ internal sealed partial class Overview {
     void ReleaseCatalog(){
         StopGroupTimer();FinishCards();
         foreach(var t in allTiles)if(!tiles.Contains(t))t.Release();
-        allTiles.Clear();expanded=null;browsingAll=false;
+        allTiles.Clear();expanded=null;
     }
     bool GroupLayout(ref Size[] sizes,ref PointF[] centers){
         bool focus=expanded!=null;
-        if(groupStyle==0||switching||Searching||browsingAll||(!focus&&tiles.Count<groupCount))return false;
+        if(groupStyle==0||switching||Searching||(!focus&&tiles.Count<groupCount))return false;
         var hidden=new HashSet<Tile>();
         if(focus){
             // Keep the expanded view open even when closing windows drops it below the threshold.
@@ -84,7 +83,7 @@ internal sealed partial class Overview {
         }else{
             foreach(var bucket in tiles.Where(Groupable).GroupBy(t=>t.path,StringComparer.OrdinalIgnoreCase)){
                 if(bucket.Count()<groupCount)continue;
-                var members=bucket.OrderBy(t=>t.hwnd==previous?-1:t.rank).ToList();
+                var members=bucket.OrderBy(t=>t==entryWindow||t.hwnd==previous?-1:t.rank).ToList();
                 members[0].group=members;
                 for(int i=1;i<members.Count;i++)hidden.Add(members[i]);
             }

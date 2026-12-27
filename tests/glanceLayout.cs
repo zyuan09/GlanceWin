@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows.Forms;
 using System.Drawing;
 using System.Reflection;
@@ -31,20 +31,24 @@ class CheckLayout{
    var h=o.Handle;
    o.Options();Console.WriteLine("shown");Application.DoEvents();Console.WriteLine("ready");
    var f=(Form)Get(o,"preferences");var layout=f.Tag;
-   var adjust=layout.GetType().GetMethod("Adjust",F);
+   var adjust=layout.GetType().GetMethod("BuildLayout",F);
    var select=layout.GetType().GetMethod("SelectPage",F);
+   foreach(bool compact in new[]{true,false})
    foreach(int dpi in new[]{96,120,144,168,192}){
-      adjust.Invoke(layout,new object[]{dpi,false});
-      f.ClientSize=new Size(774*dpi/96,542*dpi/96);
-      for(int n=0;n<10;n++){
+      adjust.Invoke(layout,new object[]{dpi,false,new Rectangle(0,0,2500,compact?540:1800)});
+      var surface=(Panel)Get(layout,"surface");
+      var body=(Panel)Get(layout,"body");
+      if((bool)Get(layout,"compact")!=compact)throw new Exception("wrong layout");
+      f.ClientSize=surface.Size;
+      for(int n=0;n<12;n++){
          select.Invoke(layout,new object[]{n,false});
          Application.DoEvents();Validate(f);
+         if(f.ClientSize==surface.Size&&(body.VerticalScroll.Visible||body.HorizontalScroll.Visible))throw new Exception("unexpected scroll at "+dpi);
          if(dpi==96){
-           using(var bmp=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save("bin/page"+n+".png");}
+           using(var bmp=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save("bin/"+(compact?"compact":"page")+n+".png");}
          }
       }
       f.ClientSize=new Size(430,320);Application.DoEvents();
-      var body=(Panel)Get(layout,"body");
       if(!body.VerticalScroll.Visible||!body.HorizontalScroll.Visible)throw new Exception("scroll missing");
    }
    f.Close();if(errors!=0)Environment.ExitCode=1;Console.WriteLine("Total labels/buttons "+total+" warnings="+errors);

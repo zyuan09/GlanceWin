@@ -43,13 +43,14 @@ internal sealed partial class Overview {
         if(registrations!=start)throw new Exception("eager thumbnails");
         LayoutPage(true);
         int live=tiles.Count(t=>t.onscreen);
-        if(live>=tiles.Count||registrations-start!=live+1||!entryWindow.enteringOffscreen||
-           entryWindow.layer!=lastLayer)throw new Exception("offscreen entry order");
+        if(live>=tiles.Count||registrations-start!=live||!selected||tiles[index]!=entryWindow||
+           !entryWindow.onscreen||entryWindow.layer!=lastLayer)throw new Exception("active entry order");
         UpdateTiles(1);EndMotion();
+        scrollY=0;foreach(var t in tiles)PositionTile(t);UpdateTiles(1);
         if(entryWindow.thumb!=IntPtr.Zero)throw new Exception("offscreen anchor leaked");
         scrollY=scrollLimit;foreach(var t in tiles)PositionTile(t);UpdateTiles(1);
         if(entryWindow.thumb==IntPtr.Zero||tiles.Any(t=>t.onscreen!=(t.thumb!=IntPtr.Zero)))throw new Exception("scroll visibility");
-        Console.WriteLine("Lazy registration: {0} visible + 1 entry anchor of {1}, scroll passed",live,tiles.Count);
+        Console.WriteLine("Lazy registration: {0} visible of {1}, scroll passed",live,tiles.Count);
     }
     internal void MeasureCards(List<Form> windows){
         Bounds=new Rectangle(0,0,1920,1080);pad=13;margin=88;minPreview=360;
@@ -60,7 +61,9 @@ internal sealed partial class Overview {
             tiles.Add(new Tile{hwnd=w.Handle,pid=pid,rank=i,path="app"+(i/4),center=new Point(960,540)});
             i++;
         }
+        previous=tiles[5].hwnd;
         PrepareEntry();LayoutPage(false);
+        if(!selected||tiles[index].hwnd!=previous||tiles[index].group==null)throw new Exception("group entry");
         if(registrations-releases!=tiles.Count(t=>t.onscreen)*3)throw new Exception("stack depth");
         Console.WriteLine("open: {0} visible, {1}/{2}/{3}",tiles.Count,registrations,releases,updates);
         int submitted=updates;
@@ -70,11 +73,7 @@ internal sealed partial class Overview {
         var neighbor=tiles.First(t=>t!=head&&t.onscreen);
         var untouched=tiles.First(t=>t!=head&&t!=neighbor&&t.onscreen);
         var stable=untouched.thumb;
-        ms=240;entryWindow=head;ShowEntryCue();
-        if(selected||!cueTimer.Enabled)throw new Exception("entry cue");
-        Pick(tiles.IndexOf(head));
-        if(cueTimer.Enabled)throw new Exception("cue did not yield to selection");
-        Pick(-1);entryWindow=null;ms=0;
+        Pick(-1);entryWindow=null;
         hoverEnabled=true;HoverTo(head);HoverFrame(140);
         int prior=updates;
         HoverTo(neighbor);HoverFrame(140);
@@ -112,6 +111,41 @@ internal sealed partial class Overview {
         if(registrations!=releases)throw new Exception("unbalanced DWM handles");
     }
     internal void MeasureLayout(){
+        ClientSize=new Size(480,240);reveal=1;
+        using(var bar=new EdgeBar(this))
+        using(var image=new Bitmap(Width,Height))
+        using(var graphics=Graphics.FromImage(image)){
+            graphics.Clear(Color.FromArgb(40,51,75));
+            bar.sound=new EdgeDevices.Sound{available=true,level=78};
+            bar.wifi=new EdgeDevices.Wifi{available=true,connected=true};
+            bar.Draw(graphics);image.Save("bin/edge-test.png");
+            var drawTime=Stopwatch.StartNew();
+            for(int i=0;i<1000;i++)bar.Draw(graphics);
+            drawTime.Stop();
+            Console.WriteLine("Edge icons 1000 repaints: {0:F2}ms",drawTime.Elapsed.TotalMilliseconds);
+        }
+        for(int i=0;i<100;i++)tiles.Add(new Tile{hwnd=(IntPtr)(i+1),pid=1,path="app"+(i%20)});
+        AssignMarkers();
+        var colorTime=Stopwatch.StartNew();
+        for(int i=0;i<1000;i++)AssignMarkers();
+        colorTime.Stop();
+        if(tiles.Any(t=>t.marker<0)||markerImages.Count!=0)throw new Exception("marker assignments or eager allocation");
+        Console.WriteLine("100 cards, 1000 color assignments: {0:F2}ms",colorTime.Elapsed.TotalMilliseconds);
+        tiles.Clear();markerIds.Clear();
+        var slots=new Rectangle[100];
+        for(int i=0;i<slots.Length;i++)slots[i]=new Rectangle((99-i)%5*200,i/5*180+i%4*8,160,120);
+        var order=new CardOrder();
+        order.Update(slots,Natural);
+        var timer=Stopwatch.StartNew();
+        int cursor=0;
+        for(int i=0;i<1000000;i++)cursor=order.Step(cursor,1);
+        timer.Stop();
+        if(cursor!=0)throw new Exception("navigation loop");
+        Console.WriteLine("100 cards, 1M visual steps: {0:F2}ms",timer.Elapsed.TotalMilliseconds);
+        timer.Restart();
+        for(int i=0;i<1000;i++)order.Update(slots,i%2==0?Grid:Natural);
+        timer.Stop();
+        Console.WriteLine("100 cards, 1000 navigation rebuilds: {0:F2}ms",timer.Elapsed.TotalMilliseconds);
         int pid=Process.GetCurrentProcess().Id;
         string path=ExePath(pid);
         imagePaths[pid]=new PathEntry{created=-1,path="old.exe"};

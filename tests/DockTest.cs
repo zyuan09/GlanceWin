@@ -54,6 +54,20 @@ class DockTest {
             Check(!Overview.TrayName(a,"微信"),"aliases limited to Weixin");
             using(var o=new Overview()){
                 o.Options();var f=(Form)Field(o,"preferences");
+                Call(f.Tag,"SelectPage",11,true);
+                var placement=Walk(f).OfType<ComboBox>().ToArray();
+                placement[0].SelectedIndex=3;placement[1].SelectedIndex=0;
+                var edgeToggles=Walk(f).OfType<CheckBox>().ToDictionary(t=>t.AccessibleName);
+                edgeToggles["Wi-Fi"].Checked=false;
+                Check(Preferences.Read("EdgeWifi",1,1)==0&&(bool)Field(o,"edgeVolume"),"wifi independent");
+                edgeToggles["音量"].Checked=false;
+                edgeToggles["显示边缘状态栏"].Checked=false;
+                Check(Preferences.Read("EdgeVolume",1,1)==0,"volume saved");
+                Check(Preferences.Read("EdgeSide",0,3)==3&&Preferences.Read("EdgeAlign",2,2)==0&&
+                    Preferences.Read("EdgeEnabled",1,1)==0,"edge settings");
+                Call(f.Tag,"ResetPage");
+                Check((bool)Field(o,"edgeWifi")&&(bool)Field(o,"edgeVolume")&&Preferences.Read("EdgeWifi",0,1)==1&&Preferences.Read("EdgeVolume",0,1)==1,"edge item defaults");
+                Check((bool)Field(o,"edgeEnabled")&&(int)Field(o,"edgeSide")==0&&(int)Field(o,"edgeAlign")==2,"edge defaults");
                 Call(f.Tag,"SelectPage",7,true);
                 var count=Walk(f).OfType<NumericUpDown>().Single(c=>c.AccessibleName=="分组窗口数");
                 count.Value=7;
@@ -63,11 +77,17 @@ class DockTest {
                 Call(f.Tag,"SelectPage",9,true);
                 Walk(f).OfType<ComboBox>().Single().SelectedIndex=2;
                 Walk(f).OfType<TrackBar>().Single().Value=72;
-                Walk(f).OfType<CheckBox>().Single().Checked=false;
+                var toggles=Walk(f).OfType<CheckBox>().ToArray();
+                toggles.Single(t=>t.Text.Contains("标题")).Checked=false;
+                Check(!(bool)Field(o,"showTitles")&&(bool)Field(o,"showMarkers")&&Preferences.Read("PreviewTitles",1,1)==0,"title switch");
+                toggles.Single(t=>t.Text.Contains("色条")).Checked=false;
+                Check(!(bool)Field(o,"showMarkers")&&(bool)Field(o,"showPreviewIcons")&&Preferences.Read("WindowMarkers",1,1)==0,"color switch");
+                toggles.Single(t=>t.Text.Contains("图标")).Checked=false;
                 Check(Preferences.Read("PreviewPosition",0,2)==2&&Preferences.Read("PreviewPixels",0,72)==72&&
                     Preferences.Read("PreviewIcons",1,1)==0,"preview settings");
                 Call(f.Tag,"ResetPage");
                 Check((int)Field(o,"previewPosition")==0&&(int)Field(o,"previewPixels")==40&&(bool)Field(o,"showPreviewIcons"),"preview defaults");
+                Check((bool)Field(o,"showTitles")&&(bool)Field(o,"showMarkers"),"title and marker defaults");
                 Call(f.Tag,"SelectPage",5,true);
                 var wait=Walk(f).OfType<NumericUpDown>().Single();
                 var modes=Walk(f).OfType<RadioButton>().ToArray();

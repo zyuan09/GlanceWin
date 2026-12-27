@@ -14,7 +14,7 @@ internal sealed partial class Overview {
     Tile hovered;
     double shade,shadeFrom;
     void ClearHover(){
-        StopEntryCue();
+        HideTitle(true);
         hoverTimer.Stop();hoverClock.Reset();hovered=null;shade=shadeFrom=0;
         foreach(Tile t in tiles)t.lift=t.liftFrom=0;
     }
@@ -54,20 +54,23 @@ internal sealed partial class Overview {
         }
     }
     int FirstVisible(){
-        for(int i=0;i<tiles.Count;i++)if(tiles[i].cell.Top>=0&&tiles[i].cell.Top<ViewHeight)return i;
-        return 0;
+        for(int i=0;i<tiles.Count;i++){
+            int n=navigation[i];
+            if(tiles[n].cell.Top>=ViewTop&&tiles[n].cell.Top<ViewHeight)return n;
+        }
+        return tiles.Count>0?navigation[0]:-1;
     }
     void Pick(int n,bool keyboard=true){
         if(exiting||n>=tiles.Count)return;
         bool active=n>=0;
-        if(active)StopEntryCue();
         if(active&&keyboard){
             Rectangle c=tiles[n].content;
-            int edge=Math.Min(pad,(ViewHeight-c.Height)/2);
-            if(c.Top<scrollGoal+edge)ScrollTo(c.Top-edge);
+            int edge=Math.Min(pad,(ViewHeight-ViewTop-c.Height)/2);
+            if(c.Top<scrollGoal+edge+ViewTop)ScrollTo(c.Top-edge-ViewTop);
             else if(c.Bottom>scrollGoal+ViewHeight-edge)ScrollTo(c.Bottom-ViewHeight+edge);
         }
         if(!entering&&!exiting&&!scrolling&&!moving)HoverTo(active&&!keyboard?tiles[n]:null);
+        QueueTitle(active?tiles[n]:null);
         if(active==selected && (!active||index==n))return;
         HideBadge();int old=selected?index:-1;selected=active;
         if(active)index=n;
@@ -75,6 +78,13 @@ internal sealed partial class Overview {
         if(old>=first&&old<end)InvalidateBorder(Drawn(tiles[old]));
         if(active)InvalidateBorder(Drawn(tiles[index]));
         
+    }
+    void StepCard(int step){
+        int count=tiles.Count;
+        if(count==0)return;
+        if(Searching)Pick(NextMatch(selected?index:-1,step));
+        else if(selected)Pick(navigation.Step(index,step));
+        else Pick(step<0?navigation[count-1]:FirstVisible());
     }
     void MoveTo(int dx,int dy){
         if(!selected){Pick(Searching?NextMatch(-1,1):FirstVisible());return;}
@@ -109,12 +119,16 @@ internal sealed partial class Overview {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         if(exiting||moving||scrolling||entering||reveal<1)return;
+        if(edgeBar!=null&&edgeBar.Hover(e.Location))return;
         Point now=Cursor.Position;int dx=now.X-last.X,dy=now.Y-last.Y;
         if(now==last||(!selected && Math.Abs(dx)<4 && Math.Abs(dy)<4))return;
-        last=now;int hover=Hit(e.Location);GroupHover(hover);if(!Searching||hover>=0)Pick(hover,false);HoverClose(hover);
+        last=now;int hover=Hit(e.Location);GroupHover(hover);
+        if(!Searching||hover>=0)Pick(hover,false);else HideTitle(false);
+        HoverClose(hover);
     }
     protected override void OnMouseDown(MouseEventArgs e){
         if(DockClicking)return;
+        if(edgeBar!=null&&edgeBar.Click(e))return;
         if(Searching&&searchFrame.Contains(e.Location)){searchBox.Focus();return;}
         int n=Hit(e.Location);if(n>=0&&e.Button==MouseButtons.Right){AppMenu(tiles[n]);return;}
         if(n>=0&&e.Button==MouseButtons.Left){
@@ -139,6 +153,7 @@ internal sealed partial class Overview {
         }else if(!LeaveLayer())CancelOverview();
     }
     protected override void OnMouseWheel(MouseEventArgs e){
+        if(edgeBar!=null&&edgeBar.Wheel(PointToClient(Cursor.Position),e.Delta))return;
         if(strip!=null&&strip.RectangleToScreen(strip.ClientRectangle).Contains(Cursor.Position)&&strip.ScrollDock(e.Delta))return;
         if(exiting||reverse||e.Delta==0)return;
         if(wheelCards&&groupStyle==1&&!entering&&!scrolling&&(!moving||cardMotion!=null)&&
@@ -150,28 +165,31 @@ internal sealed partial class Overview {
     protected override bool ProcessCmdKey(ref Message m,Keys key){
         if(DockClicking){if(key==Keys.Escape)Dismiss(IntPtr.Zero);return true;}
         int n=tiles.Count;
+        if(edgeBar!=null&&edgeBar.popup!=null){
+            edgeBar.HidePanel();
+            if(key==Keys.Escape)return true;
+        }
         if(key==Keys.Escape){if(!LeaveLayer())CancelOverview();return true;}
         if(exiting)return true;
         if(Searching){
             if(key==Keys.Space)return false;
             if(key==Keys.Enter){if(selected&&index<n&&tiles[index].match)ReturnTo(tiles[index].hwnd);return true;}
-            if(key==Keys.Tab||key==(Keys.Shift|Keys.Tab)||key==Keys.Home||key==Keys.End){
-                bool back=key==(Keys.Shift|Keys.Tab)||key==Keys.End;
-                Pick(NextMatch(selected&&key!=Keys.Home&&key!=Keys.End?index:back?0:-1,back?-1:1));return true;
+            if(key==Keys.Home||key==Keys.End){
+                Pick(NextMatch(-1,key==Keys.End?-1:1));return true;
             }
         }
         if(n==0)return base.ProcessCmdKey(ref m,key);
         if(key==Keys.Space&&selected&&tiles[index].group!=null){ChangeGroup(tiles[index]);return true;}
         switch(key){
             case Keys.Enter:case Keys.Space:if(selected)ReturnTo(tiles[index].hwnd);else {int under=Hit(PointToClient(Cursor.Position));if(under>=0)ReturnTo(tiles[under].hwnd);else Pick(FirstVisible());}break;
-            case Keys.Shift|Keys.Tab:Pick(selected?(index+n-1)%n:end-1);break;
-            case Keys.Tab:Pick(selected?(index+1)%n:FirstVisible());break;
+            case Keys.Shift|Keys.Tab:StepCard(-1);break;
+            case Keys.Tab:StepCard(1);break;
             case Keys.Left:MoveTo(-1,0);break;
             case Keys.Right:MoveTo(1,0);break;
             case Keys.Up:MoveTo(0,-1);break;
             case Keys.Down:MoveTo(0,1);break;
-            case Keys.Home:Pick(0);break;
-            case Keys.End:Pick(n-1);break;
+            case Keys.Home:Pick(navigation[0]);break;
+            case Keys.End:Pick(navigation[n-1]);break;
             case Keys.PageUp:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal-ViewHeight*4/5);}break;
             case Keys.PageDown:if(scrollLimit>0){Pick(-1);ScrollTo(scrollGoal+ViewHeight*4/5);}break;
             default:return base.ProcessCmdKey(ref m,key);

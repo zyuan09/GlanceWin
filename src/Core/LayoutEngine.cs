@@ -188,14 +188,16 @@ internal sealed partial class Overview {
         int gap=Math.Max(20,(int)Math.Round(Math.Min(Width/2560.0,Height/1440.0)*(28+.4*density)));
         margin=Math.Max(pad*2,Width*(40+density*2/5)/1000);
         int top=Math.Max(Math.Max(2*pad,Height*(50+density*2/5)/1000),RowGap(gap)-gap+pad);
+        AssignMarkers();
         GroupLayout(ref sizes,ref centers);
-        var area=new Rectangle(margin,top,Math.Max(1,Width-2*margin),Math.Max(1,ViewHeight-2*top));
+        var area=new Rectangle(margin+EdgeInset(2),top+ViewTop,Math.Max(1,Width-2*margin-EdgeInset(2)-EdgeInset(3)),Math.Max(1,ViewHeight-2*top-ViewTop));
         var cells=CachedLayout(area,sizes,centers,gap);
-        if(!switching&&!Searching&&!browsingAll){
+        if(!switching&&!Searching){
             if(memoryArea!=area||memoryGap!=gap||memoryRowGap!=RowGap(gap)||memoryStyle!=layoutStyle)ForgetSlots();
             memoryArea=area;memoryGap=gap;memoryRowGap=RowGap(gap);memoryStyle=layoutStyle;
             cells=RememberSlots(cells,sizes);
         }
+        navigation.Update(cells,layoutStyle);
         scrollLimit=0;
         bool bottomAlign=layoutStyle==Balanced&&MultipleRows(cells);
         for(int i=0;i<end;i++){
@@ -205,9 +207,10 @@ internal sealed partial class Overview {
         }
         if(!tiles.Contains(entryWindow))entryWindow=null;
         scrollY=scrollGoal=reflow?Math.Min(scrollY,scrollLimit):0;
-        if(!reflow&&switching&&selected){
+        if(!reflow)SelectEntry();
+        if(!reflow&&selected){
             var c=tiles[index].content;
-            scrollY=scrollGoal=Math.Min(scrollLimit,Math.Max(0,c.Bottom+pad-ViewHeight));
+            if(c.Bottom>ViewHeight)scrollY=scrollGoal=Math.Min(scrollLimit,Math.Min(c.Top,c.Bottom+pad-ViewHeight));
         }
         var order=tiles;
         if(!reflow){
@@ -221,7 +224,7 @@ internal sealed partial class Overview {
         }
         foreach(Tile t in order){
             t.enteringOffscreen=animate&&ms>0&&(t==entryBackground||t==entryWindow)&&
-                (t.content.Bottom<=scrollY||t.content.Top>=scrollY+ViewHeight)&&EnsurePreview(t);
+                (t.content.Bottom<=scrollY+ViewTop||t.content.Top>=scrollY+ViewHeight)&&EnsurePreview(t);
             if(t.enteringOffscreen){
                 t.cell=t.content;t.cell.Offset(0,-scrollY);
                 t.preview=t.cell;
@@ -246,6 +249,12 @@ internal sealed partial class Overview {
         if(reflow){BeginMove();return;}
         if(animate&&ms>0){entering=true;reveal=0;UpdateTiles(0);}else UpdateTiles(1);
     }
+    void SelectEntry(){
+        // Resolve the index after sorting and collapsing groups, never from MRU.
+        int current=entryWindow==null?-1:tiles.IndexOf(entryWindow);
+        selected=current>=0;
+        index=selected?current:0;
+    }
     void ReleasePreview(Tile t){
         if(t.group!=null)foreach(var member in t.group)if(member!=t)member.ReleaseThumb();
         t.ReleaseThumb();t.current=Rectangle.Empty;
@@ -268,7 +277,7 @@ internal sealed partial class Overview {
     }
     void PositionTile(Tile t){
         t.cell=t.content;t.cell.Offset(0,-scrollY);t.preview=t.cell;
-        t.onscreen=t.cell.Bottom>0&&t.cell.Top<ViewHeight;
+        t.onscreen=t.cell.Bottom>ViewTop&&t.cell.Top<ViewHeight;
         if(!t.onscreen){
             if(t.thumb!=IntPtr.Zero||!t.current.IsEmpty||t.group!=null)ReleasePreview(t);
         }else if(t.thumb==IntPtr.Zero){

@@ -62,6 +62,8 @@ internal sealed partial class Overview {
         holdTimer.Stop();
         if(!switching||Visible)return;
         if(GetForegroundWindow()!=fromWindow){StopSwitch();return;}
+        // Only a release before the overview opens commits the pending quick switch.
+        switchOrder.Clear();choice=IntPtr.Zero;
         Toggle();
     }
     void AltCommand(ActionKey action){
@@ -69,7 +71,7 @@ internal sealed partial class Overview {
         if(action==ActionKey.Commit||action==ActionKey.Cancel){
             if(!switching)return;
             bool cancel=action==ActionKey.Cancel;
-            var target=Visible&&selected&&index<tiles.Count?tiles[index].hwnd:choice;
+            var target=Visible?(selected&&index<tiles.Count?tiles[index].hwnd:IntPtr.Zero):choice;
             StopSwitch();
             if(Visible){
                 if(cancel||!IsWindowVisible(target))CancelOverview();
@@ -87,32 +89,25 @@ internal sealed partial class Overview {
             if(exiting)Dismiss(destination);
             if(entering)reverse=false;
             fromWindow=Visible?previous:GetForegroundWindow();
-            if(Visible){
-                searchBox.Clear();searchBox.Visible=false;browsingAll=true;
-                if(allTiles.Count>0){expanded=null;RebuildView();}
-                BuildOrder(tiles,fromWindow);
-            }
-            else{
+            if(!Visible&&holdMs>0){
                 var windows=new List<Tile>();
                 CollectInto(windows);BuildOrder(windows,fromWindow);
+                if(switchOrder.Count==0)return;
             }
-            if(switchOrder.Count==0)return;
             switching=true;
+            if(!Visible&&holdMs==0){ShowSwitch();return;}
         }
         if(!switching)return;
         int step=action==ActionKey.Previous||action==ActionKey.BeginPrevious?-1:1;
+        if(Visible){StepCard(step);return;}
         int count=switchOrder.Count,pos=switchOrder.IndexOf(choice);
         if(pos<0&&step<0)pos=0;
         for(int i=0;i<count;i++){
             pos=(pos+step+count)%count;
             var next=switchOrder[pos];
             if(!IsWindowVisible(next))continue;
-            int n=Visible?tiles.FindIndex(t=>t.hwnd==next):-1;
-            if(Visible&&n<0)continue;
             choice=next;
-            if(Visible)Pick(n);
-            else if(holdMs==0)ShowSwitch();
-            else if(begin){holdTimer.Interval=holdMs;holdTimer.Start();}
+            if(begin){holdTimer.Interval=holdMs;holdTimer.Start();}
             return;
         }
         StopSwitch();

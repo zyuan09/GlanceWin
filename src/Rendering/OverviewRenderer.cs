@@ -43,6 +43,10 @@ internal sealed partial class Overview {
     void DropScene(){
         ReleaseComposition();triedComposition=false;checkScene.Stop();
         if(scene!=null){scene.Dispose();scene=null;}
+        InvalidateEdgeBackground();
+    }
+    void InvalidateEdgeBackground(){
+        if(edgeBar!=null&&edgeBar.popup!=null)edgeBar.popup.Invalidate();
     }
     void PaintWall(Graphics g,Rectangle r){
         Surface wall;
@@ -87,25 +91,8 @@ internal sealed partial class Overview {
     }
     int BorderWidth {get{return Math.Max(2,pad/5);}}
     Rectangle Outline(Rectangle b){int d=BorderWidth+2;return Rectangle.Inflate(b,d,d);}
-    readonly System.Windows.Forms.Timer cueTimer=new System.Windows.Forms.Timer{Interval=20};
-    readonly Stopwatch cueClock=new Stopwatch();
-    Rectangle cueBox;
-    void ShowEntryCue(){
-        if(switching||selected||Searching||ms==0||entryWindow==null||!entryWindow.onscreen||!entryWindow.Ready)return;
-        cueBox=Drawn(entryWindow);
-        cueClock.Restart();cueTimer.Start();InvalidateBorder(cueBox);
-    }
-    void StopEntryCue(){
-        if(!cueTimer.Enabled)return;
-        cueTimer.Stop();cueClock.Reset();InvalidateBorder(cueBox);
-    }
     void DrawSelection(Graphics g){
         DrawSearch(g);
-        if(cueTimer.Enabled&&!selected){
-            double t=Math.Min(1,cueClock.Elapsed.TotalMilliseconds/380);
-            using(var pen=new Pen(Color.FromArgb((int)(185*(1-t)*(1-t)),Color.White),BorderWidth))
-                g.DrawRectangle(pen,Outline(cueBox));
-        }
         if(entering||scrolling||moving||!selected||index<first||index>=end||reveal<1)return;
         Rectangle b=Drawn(tiles[index]);
         var outline=Outline(b);
@@ -122,6 +109,13 @@ internal sealed partial class Overview {
             g.FillRectangle(inset,Rectangle.Inflate(b,2,2));
         g.Restore(state);
     }
+    void PaintCards(Graphics g,Rectangle r){
+        var state=g.Save();
+        g.SetClip(new Rectangle(0,ViewTop,Width,Height-ViewTop-EdgeInset(1)),System.Drawing.Drawing2D.CombineMode.Intersect);
+        DrawGroups(g);DrawUnavailable(g,r);DrawSelection(g);
+        g.Restore(state);
+        if(edgeBar!=null)edgeBar.Draw(g);
+    }
     protected override void OnPaint(PaintEventArgs e){
         if(!animationBusy)RefreshIcons();
         var r=e.ClipRectangle;
@@ -131,7 +125,8 @@ internal sealed partial class Overview {
             try{
                 sceneBounds=Bounds;scene=new Surface(ClientSize);
                 using(var g=scene.GraphicsForDrawing())PaintScene(g,ClientRectangle);
-            }catch(OutOfMemoryException){DropScene();PaintScene(e.Graphics,r);DrawGroups(e.Graphics);DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);return;}
+                InvalidateEdgeBackground();
+            }catch(OutOfMemoryException){DropScene();PaintScene(e.Graphics,r);PaintCards(e.Graphics,r);return;}
         }
         int blend=(int)(255*reveal);
         Surface wall;
@@ -146,6 +141,6 @@ internal sealed partial class Overview {
             if(blend<255)PaintWall(e.Graphics,r);
             scene.Blit(e.Graphics,r,blend);
         }
-        DrawGroups(e.Graphics);DrawUnavailable(e.Graphics,r);DrawSelection(e.Graphics);
+        PaintCards(e.Graphics,r);
     }
 }

@@ -157,6 +157,7 @@ internal sealed partial class Overview {
         DockFrame();int blend=(int)(255*reveal);
         if(finish||lastBlend!=blend){
             if(!BlendWallpaper(blend)||finish)Invalidate();
+            else if(edgeBar!=null)Invalidate(edgeBar.bounds);
             lastBlend=blend;
         }
     }
@@ -175,7 +176,7 @@ internal sealed partial class Overview {
         reveal=x*x*(3-2*x);
         UpdateTiles(x,Math.Min(span,elapsed),span);
         RefreshFrame(elapsed>=span);
-        if(!reverse&&elapsed>=span){last=Cursor.Position;EndMotion();ShowEntryCue();}
+        if(!reverse&&elapsed>=span){last=Cursor.Position;EndMotion();}
     }
     void UpdateTiles(double time,double lead=-1,double span=1){
         if(lead<0)lead=time;
@@ -253,6 +254,7 @@ internal sealed partial class Overview {
             cardMotion=null;
         }
         if(expanded!=null)foreach(var t in allTiles)if(!InExpandedGroup(t))t.ReleaseThumb();
+        if(edgeBar!=null)edgeBar.HidePanel();
         StopSwitch();StopGroupTimer();searchBox.Visible=false;
         foreach(var tile in tiles)tile.match=true;
         foreach(var head in tiles)if(head.group!=null)for(int i=1;i<head.group.Count;i++)head.group[i].ReleaseThumb();

@@ -10,7 +10,7 @@ using System.Windows.Forms;
 internal sealed partial class Overview {
     [ComImport,Guid("B92B56A9-8B55-4E14-9A89-0199BBB6F93B"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IWallpaper {
-        void SetWallpaper(IntPtr id,IntPtr path);
+        void SetWallpaper(IntPtr id,[MarshalAs(UnmanagedType.LPWStr)]string path);
         void GetWallpaper([MarshalAs(UnmanagedType.LPWStr)]string id,[MarshalAs(UnmanagedType.LPWStr)]out string path);
         void GetMonitorDevicePathAt(uint n,[MarshalAs(UnmanagedType.LPWStr)]out string id);
         void GetMonitorDevicePathCount(out uint n);
@@ -139,6 +139,54 @@ internal sealed partial class Overview {
             try{result.PrepareGlass(screen.Size);}catch(OutOfMemoryException){}catch(ExternalException){} return result;
         }catch{result.Dispose();throw;}
     }
+    string backgroundPath=Preferences.BackgroundPath();
+    int pictureMode=Preferences.Read("BackgroundImageMode",0,1);
+    bool pictureUnavailable;
+    event Action PictureChanged;
+    void NotifyPicture(){
+        if(PictureChanged!=null)PictureChanged();
+    }
+    void ChooseBackground(string path){
+        backgroundPath=path;
+        Preferences.Save("BackgroundImagePath",path);
+        Warm();
+    }
+    static void OrientPicture(Image image){
+        if(Array.IndexOf(image.PropertyIdList,0x112)<0)return;
+        var data=image.GetPropertyItem(0x112).Value;
+        if(data.Length<2)return;
+        int orientation=BitConverter.ToUInt16(data,0);
+        var modes=new[]{RotateFlipType.RotateNoneFlipNone,RotateFlipType.RotateNoneFlipX,
+            RotateFlipType.Rotate180FlipNone,RotateFlipType.Rotate180FlipX,RotateFlipType.Rotate90FlipX,
+            RotateFlipType.Rotate90FlipNone,RotateFlipType.Rotate270FlipX,RotateFlipType.Rotate270FlipNone};
+        if(orientation>=2&&orientation<=8)image.RotateFlip(modes[orientation-1]);
+    }
+    internal static Rectangle PictureBounds(Size image,Size screen,int mode){
+        var area=new Rectangle(Point.Empty,screen);
+        if(mode==0)return Fit(area,image);
+        double scale=Math.Max(screen.Width/(double)image.Width,screen.Height/(double)image.Height);
+        int w=(int)Math.Ceiling(image.Width*scale),h=(int)Math.Ceiling(image.Height*scale);
+        return new Rectangle((screen.Width-w)/2,(screen.Height-h)/2,w,h);
+    }
+    static Surface ReadPicture(string path,Size size,int mode){
+        using(var image=Image.FromFile(path)){
+            OrientPicture(image);
+            var result=new Surface(size);
+            try{
+                using(var g=result.GraphicsForDrawing()){
+                    g.Clear(Color.FromArgb(26,30,38));
+                    g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                    using(var attr=new System.Drawing.Imaging.ImageAttributes()){
+                        attr.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
+                        g.DrawImage(image,PictureBounds(image.Size,size,mode),0,0,image.Width,image.Height,GraphicsUnit.Pixel,attr);
+                    }
+                }
+                result.PrepareGlass(size);
+                return result;
+            }catch{result.Dispose();throw;}
+        }
+    }
     readonly Dictionary<Rectangle,Surface> walls=new Dictionary<Rectangle,Surface>();
     volatile int generation;
     Surface scene;
@@ -210,16 +258,20 @@ internal sealed partial class Overview {
         if(themeFiles!=null){themeFiles.Dispose();themeFiles=null;}
     }
     void QueueRefresh(){
-        if(Disposing||IsDisposed||!IsHandleCreated)return;
+        if(Disposing||IsDisposed||!IsHandleCreated||(backgroundPath.Length>0&&!pictureUnavailable))return;
         wallpaperDelay.Stop();retryLoad=false;wallpaperDelay.Start();
     }
     public void Warm(){
         if(Disposing||IsDisposed)return;
+        pictureUnavailable=false;NotifyPicture();
         wallpaperDelay.Stop();retryLoad=false;LoadWalls(false,true);
     }
     void LoadWalls(bool retry,bool force=false){
         string folder=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Windows\Themes");
-        try{WatchTheme(folder);}catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
+        string picture=pictureUnavailable?"":backgroundPath;
+        int mode=pictureMode;
+        if(picture.Length>0)StopWatching();
+        else try{WatchTheme(folder);}catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
         int token=++generation;
         Rectangle desktop=SystemInformation.VirtualScreen;
         Rectangle warmArea=SceneMonitor();
@@ -232,7 +284,17 @@ internal sealed partial class Overview {
                 Surface next=null,prepared=null;
                 try{
                     if(token!=generation)return;
-                    next=ReadWallpaper(area,desktop,known);
+                    if(picture.Length==0)next=ReadWallpaper(area,desktop,known);
+                    else try{next=ReadPicture(picture,area.Size,mode);}
+                    catch(Exception ex){
+                        Trace.TraceWarning("Custom background: {0}",ex.GetType().Name);
+                        BeginInvoke(new Action(delegate{
+                            if(token!=generation||IsDisposed||Disposing)return;
+                            pictureUnavailable=true;NotifyPicture();
+                            LoadWalls(false,true);
+                        }));
+                        return;
+                    }
                     if(next==null)return;
                     // The worker owns both surfaces until publication on the UI thread.
                     if(area==warmArea&&token==generation&&!LowMemory()){

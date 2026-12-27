@@ -7,12 +7,34 @@ using Microsoft.Win32;
 
 internal sealed partial class Overview {
     internal void CheckGroupCounts(){
+        foreach(int scale in new[]{100,125,150,175,200}){
+            int padding=(int)Math.Round(12*scale/100.0);
+            using(var font=new System.Drawing.Font("Microsoft YaHei UI",(int)Math.Round(13*scale/100.0),System.Drawing.GraphicsUnit.Pixel)){
+                int width=6*scale;
+                int small=TitleOverlay.CaptionWidth("Glance 设置",font,width,padding);
+                int mixed=TitleOverlay.CaptionWidth("GlanceWin - 仓库 & Issues - Google Chrome",font,width,padding);
+                int huge=TitleOverlay.CaptionWidth(new string('窗',150),font,width,padding);
+                VerifyView(small>2*padding+3*font.Size&&mixed>small&&mixed<huge&&huge==width*9/10,"title width at "+scale);
+                VerifyView(TitleOverlay.CaptionWidth("i",font,width,padding)>=3*font.Size,"one-character title");
+                if(scale==100)Console.WriteLine("600px card title widths: {0}, {1}, {2}",small,mixed,huge);
+            }
+        }
         var chrome=new Tile{path="chrome.exe",caption="Browser"};
         VerifyView(Score(chrome,"ChRm")<NoMatch&&Score(chrome,"cmrh")==NoMatch,"ordered fuzzy");
         VerifyView(Score(chrome,"chrome")<Score(chrome,"chrm")&&Score(chrome,"ch me")==NoMatch,"literal priority");
         var a=new Tile{hwnd=new IntPtr(1),path="app"};
         var b=new Tile{hwnd=new IntPtr(2),path="APP"};
         var c=new Tile{hwnd=new IntPtr(3)};
+        c.path="other";tiles.AddRange(new[]{a,b,c});AssignMarkers();
+        VerifyView(a.marker>=0&&b.marker>=0&&a.marker!=b.marker&&c.marker<0,"duplicate colors");
+        int old=a.marker;
+        tiles.Reverse();a.caption="changed";AssignMarkers();
+        VerifyView(a.marker==old,"stable after reorder");
+        tiles.Remove(b);AssignMarkers();
+        VerifyView(a.marker<0&&c.marker<0&&!markerIds.ContainsKey(b.hwnd),"remove last duplicate");
+        tiles.Add(b);AssignMarkers();
+        VerifyView(a.marker==old&&a.marker!=b.marker,"restore color");
+        tiles.Clear();markerIds.Clear();
         var boxes=new[]{new System.Drawing.Rectangle(0,0,300,200),new System.Drawing.Rectangle(400,0,300,200)};
         var sizes=new[]{boxes[0].Size,boxes[1].Size};
         remember=true;
@@ -173,6 +195,8 @@ internal sealed partial class Overview {
         KeepOpenForTest=true;groupStyle=1;wheelCards=true;autoExpand=false;
         ms=0;exitMs=200;moveMs=160;minPreview=600;
         Toggle();maintenance.Stop();
+        VerifyView(titleTarget==null&&!titleTimer.Enabled,"no title on entry");
+        TestEdge();
         var h=tiles.First(t=>t.group!=null&&t.group.Any(m=>m.hwnd==forms[0].Handle));
         int n=tiles.IndexOf(h);
         Pick(n);if(scrolling){watch.Stop();scrollY=scrollGoal;EndMotion();foreach(var t in tiles)PositionTile(t);UpdateTiles(1);}
@@ -186,6 +210,24 @@ internal sealed partial class Overview {
             VerifyView(Hit(new System.Drawing.Point(marker.box.Left+5,marker.box.Bottom-2))==n,"icon click");
         }
         previewPosition=0;
+        showPreviewIcons=false;RefreshIcons();
+        VerifyView(stamps.Count>0&&stamps.All(s=>s.index<0),"markers independent from icons");
+        showPreviewIcons=true;showMarkers=false;RefreshIcons();
+        VerifyView(stamps.Count>0&&stamps.All(s=>s.index>=0),"icons independent from markers");
+        showMarkers=true;
+        Pick(-1);Pick(n,false);
+        VerifyView(titleWaiting,"title delay");
+        HandoffTest.Pump(520);
+        VerifyView(titleOverlay!=null&&titleOverlay.Visible&&!titleTimer.Enabled,"title steady");
+        VerifyView((GetWindowLong(titleOverlay.Handle,-20)&0x08000020)==0x08000020,"transparent title");
+        VerifyView(RectangleToScreen(Drawn(h)).Contains(titleOverlay.Bounds),"title inside card");
+        Pick(-1);HandoffTest.Pump(150);
+        VerifyView(!titleOverlay.Visible&&!titleTimer.Enabled,"fade out");
+        showTitles=false;Pick(n);
+        VerifyView(!titleTimer.Enabled,"disabled title");
+        showTitles=true;Pick(n);HandoffTest.Pump(500);
+        VerifyView(titleOverlay.Visible&&!titleTimer.Enabled,"keyboard title");
+        Console.WriteLine("Marker stability, independent switches, pointer and keyboard titles passed");
         var rear=h.group[2];
         int edge=rear.visual.Right-h.visual.Right;
         HoverTo(h);HoverFrame(140);
@@ -194,6 +236,7 @@ internal sealed partial class Overview {
         var b=h.cell;
         OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,b.Left+b.Width/2,b.Top+b.Height/2,-120));
         VerifyView(tiles[n]==next&&cardMotion!=null,"animated wheel");
+        VerifyView(!titleOverlay.Visible,"hidden while animating");
         HandoffTest.Pump(230);
         VerifyView(cardMotion==null&&next.group.Skip(3).All(t=>t.thumb==IntPtr.Zero),"wheel cleanup");
         var p=next.visual;
@@ -201,6 +244,117 @@ internal sealed partial class Overview {
         VerifyView(destination==next.hwnd&&exiting,"wheel target");
         Dismiss(IntPtr.Zero);
         VerifyView(iconLayer==null&&stamps.Count==0,"icon layer cleanup");
+    }
+    void CheckEdgeBackground(EdgePopup panel){
+        var original=scene;
+        var bounds=sceneBounds;
+        using(var sample=new Surface(ClientSize))
+        using(var image=new System.Drawing.Bitmap(panel.Width,panel.Height)){
+            try{
+                scene=sample;sceneBounds=Bounds;
+                int x=panel.Width/2,y=panel.Height-6;
+                var p=PointToClient(panel.PointToScreen(new System.Drawing.Point(x,y)));
+                using(var g=sample.GraphicsForDrawing()){
+                    g.Clear(System.Drawing.Color.Black);
+                    g.FillRectangle(System.Drawing.Brushes.Red,p.X-2,p.Y-2,5,5);
+                }
+                panel.DrawToBitmap(image,panel.ClientRectangle);
+                int contrast=image.GetPixel(x,y).R-image.GetPixel(x+10,y).R;
+                VerifyView(Math.Abs(contrast-85)<=2,"positioned wallpaper tint "+contrast);
+            }finally{scene=original;sceneBounds=bounds;}
+        }
+    }
+    void TestEdge(){
+        for(int side=0;side<4;side++)for(int align=0;align<3;align++){
+            var b=EdgeBar.Position(ClientSize,32,side,align,2);
+            VerifyView(ClientRectangle.Contains(b)&&b.Width*b.Height==2048,"edge bounds");
+            var single=EdgeBar.Position(ClientSize,32,side,align,1);
+            VerifyView(ClientRectangle.Contains(single)&&single.Width==32&&single.Height==32,"single edge bounds");
+        }
+        var bar=edgeBar;
+        VerifyView(bar!=null&&tiles.All(t=>t.content.Top>=bar.thickness),"edge reserved");
+        int clicks=0;
+        var button=new EdgeButton{left=()=>clicks++,right=()=>clicks+=2,leftDouble=()=>clicks+=4,rightDouble=()=>clicks+=8};
+        button.Dispatch(MouseButtons.Left,1);button.Dispatch(MouseButtons.Right,1);
+        button.Dispatch(MouseButtons.Left,2);button.Dispatch(MouseButtons.Right,2);
+        VerifyView(clicks==12,"double click suppresses single");
+        button.Dispose();
+        var immediate=new EdgeButton{left=()=>clicks++,right=()=>clicks+=2};
+        immediate.Dispatch(MouseButtons.Left,1);immediate.Dispatch(MouseButtons.Right,1);
+        VerifyView(clicks==15,"immediate single click");
+        immediate.Dispose();
+        var point=bar.bounds.Location;point.Offset(10,10);
+        int goal=scrollGoal;
+        bar.Click(new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0));
+        HandoffTest.Pump(150);
+        VerifyView(bar.popup!=null&&bar.popup.Visible&&bar.popup.item==0&&bar.Wheel(point,-120)&&goal==scrollGoal,"wifi popup");
+        CheckEdgeBackground(bar.popup);
+        point.X+=bar.thickness;
+        bar.Click(new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0));
+        HandoffTest.Pump(150);
+        VerifyView(bar.popup.Visible&&bar.popup.item==1&&bar.Wheel(point,120)&&goal==scrollGoal,"volume popup");
+        CheckEdgeBackground(bar.popup);
+        for(int i=0;i<50&&bar.outputs==null;i++)HandoffTest.Pump(40);
+        VerifyView(bar.outputs!=null&&(!bar.sound.available||bar.outputs.Any(d=>d.id==bar.sound.id&&!String.IsNullOrEmpty(d.name))),"active endpoint enumeration");
+        Console.WriteLine("Real outputs enumerated: "+bar.outputs.Count);
+        var fake=new List<EdgeDevices.Output>();
+        for(int j=0;j<4;j++)fake.Add(new EdgeDevices.Output{id="test-"+j,name="Device "+j});
+        EdgeDevices.AssignSlots(fake);
+        var keys=fake.Select(x=>x.id+":"+x.slot).ToArray();
+        var firstDevice=fake[0];fake.RemoveAt(0);fake.Reverse();EdgeDevices.AssignSlots(fake);
+        fake.Add(firstDevice);EdgeDevices.AssignSlots(fake);
+        VerifyView(fake.Select(x=>x.slot).Distinct().Count()==4&&keys.SequenceEqual(fake.Select(x=>x.id+":"+x.slot)),"stable device colors");
+        try{
+            fake[0].id="a";EdgeDevices.testOutputs=fake;EdgeDevices.testDefault="a";
+            bar.Audio(enumerate:true);HandoffTest.Pump(320);
+            VerifyView(bar.sound.id=="a"&&bar.sound.level==35,"initial output");
+            bar.popup.ClickAudio(new System.Drawing.Point(bar.Px(124),bar.Px(96)));
+            HandoffTest.Pump(350);
+            VerifyView(bar.sound.id==fake[1].id&&bar.sound.level==72&&!bar.switchFailed,"switch output");
+            using(var image=new System.Drawing.Bitmap(bar.popup.Width,bar.popup.Height)){
+                bar.popup.DrawToBitmap(image,bar.popup.ClientRectangle);image.Save("bin/audio-preview.png");
+                var fill=image.GetPixel(bar.Px(80),bar.Px(54));
+                var dot=image.GetPixel(image.Width/2-bar.Px(16),bar.Px(96));
+                VerifyView(fill.ToArgb()==dot.ToArgb(),"slider and dot tint "+fill+" "+dot);
+            }
+            bar.popup.ClickAudio(new System.Drawing.Point(bar.Px(25),bar.Px(54)));
+            HandoffTest.Pump(150);
+            VerifyView(bar.sound.muted,"speaker mute");
+            VerifyView(!bar.popup.KeepOpen(),"manual audio stays open");
+            bar.HidePanel();
+            bar.Wheel(point,60);
+            VerifyView(bar.popup==null,"partial wheel step");
+            bar.Wheel(point,60);
+            var preview=bar.popup;
+            HandoffTest.Pump(900);
+            VerifyView(preview!=null&&preview.Visible&&bar.sound.level==74,"wheel preview and volume");
+            bar.Wheel(point,-120);
+            HandoffTest.Pump(900);
+            VerifyView(bar.popup==preview&&preview.Visible&&bar.sound.level==70,"wheel preview extended");
+            HandoffTest.Pump(950);
+            VerifyView(bar.popup==null&&preview.IsDisposed,"wheel preview faded");
+            bar.Wheel(point,120);
+            typeof(EdgePopup).GetMethod("OnMouseEnter",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)
+                .Invoke(bar.popup,new object[]{EventArgs.Empty});
+            VerifyView(!bar.popup.KeepOpen(),"pointer entered audio preview");
+            Console.WriteLine("Wheel preview, extension, auto-hide and hover passed");
+            Console.WriteLine("Output persistence, selection, level and mute passed");
+        }finally{EdgeDevices.testOutputs=null;}
+        var message=new Message();ProcessCmdKey(ref message,Keys.Escape);
+        VerifyView(bar.popup==null&&Visible,"edge escape");
+        try{
+            edgeWifi=edgeVolume=false;
+            VerifyView(!ShowEdge,"empty edge hidden");
+            for(int i=0;i<2;i++){
+                edgeWifi=i==0;edgeVolume=i==1;
+                using(var single=new EdgeBar(this)){
+                    var b=single.bounds;
+                    single.Click(new MouseEventArgs(MouseButtons.Left,1,b.Left+5,b.Top+5,0));
+                    VerifyView(ShowEdge&&single.popup!=null&&single.popup.item==i,"single edge click");
+                }
+            }
+        }finally{edgeWifi=edgeVolume=true;}
+        Console.WriteLine("Edge placement, dispatch, panels and wheel passed. Audio available: "+bar.sound.available+", WLAN available: "+(bar.wifi!=null&&bar.wifi.available));
     }
     internal int RuleCount{get{return rules.Count;}}
 }

@@ -12,6 +12,7 @@ internal sealed partial class Overview : Form {
         public string caption,path,search,spriteKey;
         public Rule policy;
         public int rank;
+        public int marker=-1;
         public List<Tile> group;
         public Size source,measuredBounds;
         public Rectangle slot;
@@ -52,10 +53,10 @@ internal sealed partial class Overview : Form {
     Point last;
     bool leaving;
     public Overview(){
+        titleTimer.Tick+=delegate{TitleTick();};
         FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
         StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(27,23,35);DoubleBuffered=true;
-        cueTimer.Tick+=delegate{if(cueClock.ElapsedMilliseconds>=380)StopEntryCue();else InvalidateBorder(cueBox);};
         iconIdle.Tick+=delegate{DropParkedIcons();};
         wallpaperDelay.Tick+=delegate{wallpaperDelay.Stop();LoadWalls(retryLoad);};
         checkScene.Tick+=delegate{if(!Visible&&LowMemory())DropScene();};
@@ -111,7 +112,8 @@ internal sealed partial class Overview : Form {
             tickTime=watch.Elapsed.TotalMilliseconds;
             reverse=!reverse;
             if(exiting&&reverse)FocusSearch();
-            if(entering){HideBadge();StopChecking();selected=false;}
+            if(entering){HideBadge();StopChecking();}
+            if((entering&&!reverse)||(exiting&&reverse))SelectEntry();
             return;
         }
         if(Visible){CancelOverview();return;}
@@ -121,23 +123,20 @@ internal sealed partial class Overview : Form {
         int u=Math.Max(10,Math.Min(26,Math.Min(Width/85,Height/50)));
         pad=Math.Max(7,u*2/3);
         scaledIcon=(int)Math.Round(previewPixels*ScaledMinimum()/(double)minPreview);
+        if(ShowEdge)edgeBar=new EdgeBar(this);
         tiles.Clear();Collect();RefreshDock();
         foreach(Tile tile in tiles)tile.center=DesktopCenter(tile);
         PrepareEntry();
         tiles.Sort(delegate(Tile a,Tile b){return CompareDesktop(a.center,a.hwnd,b.center,b.hwnd);});
-        index=0;selected=false;
-        if(switching){
-            int pick=tiles.FindIndex(t=>t.hwnd==choice);
-            if(pick>=0){index=pick;selected=true;}
-        }
         LayoutPage(true);
         BlendWallpaper((int)(255*reveal));
         Show();Activate();SetForegroundWindow(Handle);FocusSearch();maintenance.Start();DockFrame();Update();StartMotion();RefreshIcons();
+        if(edgeBar!=null)edgeBar.Start();
     }
     void Dismiss(IntPtr target){
         if(leaving||!Visible)return;
         StopSwitch();
-        leaving=true;ParkIcons();ClearDock();ClearHover();HideBadge();StopChecking();exiting=false;destination=IntPtr.Zero;EndMotion();maintenance.Stop();
+        leaving=true;CloseEdge();ParkIcons();ClearDock();ClearHover();HideBadge();StopChecking();exiting=false;destination=IntPtr.Zero;EndMotion();maintenance.Stop();
         if(target!=IntPtr.Zero&&IsWindow(target)){
             if(IsIconic(target))ShowWindowAsync(target,9);
             SetForegroundWindow(target);
@@ -185,7 +184,12 @@ internal sealed partial class Overview : Form {
         }else if(m.Msg==0x031A||m.Msg==0x15||(m.Msg==0x1A&&(m.WParam==IntPtr.Zero||m.WParam.ToInt64()==20)))QueueRefresh();
     }
     protected override void Dispose(bool disposing){
-        if(disposing)cueTimer.Dispose();
+        if(disposing){
+            CloseEdge();StopRotation();
+            DisposeTitle();
+            foreach(var image in markerImages.Values)image.Dispose();
+            markerImages.Clear();
+        }
         if(disposing){DropParkedIcons();iconIdle.Dispose();ClearIcons();foreach(var icon in previewCache.Values)icon.Dispose();previewCache.Clear();nativeRules=false;DisposeExplorer();SetAltMode(KeyboardHook.AltMode.SystemDefault);holdTimer.Dispose();StopTrayTracking();ClearDock();foreach(var img in icons.Values)img.Dispose();hoverTimer.Dispose();StopWatching();wallpaperDelay.Dispose();checkClose.Dispose();if(badge!=null)badge.Dispose();if(preferences!=null)preferences.Dispose();generation++;EndMotion();DropScene();delayTimer.Dispose();checkScene.Dispose();refreshScene.Dispose();foreach(var b in walls.Values)b.Dispose();walls.Clear();animation.Dispose();maintenance.Dispose();foreach(Tile t in tiles)t.Release();}
         base.Dispose(disposing);
     }

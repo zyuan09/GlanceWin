@@ -9,23 +9,44 @@ internal sealed partial class Overview {
             box.Items.AddRange(names);box.SelectedIndex=value;p.Controls.Add(box);return box;
         }
         void PreviewIcons(){
-            Switch(Card(56,88),"显示应用图标","仅在实时预览上显示。收拢的分组共用一个图标。",o.showPreviewIcons,"PreviewIcons",v=>o.showPreviewIcons=v);
-            var card=Card(156,152);
+            var options=Card(52,148);
+            var sample=Card(349,154);
+            Action<int,string,bool,string,Action<bool>> option=(y,name,on,key,set)=>{
+                var toggle=new ToggleSwitch{Text=name,AccessibleName=name,Checked=on,Bounds=Box(18,y,494,36)};
+                toggle.CheckedChanged+=delegate{
+                    set(toggle.Checked);Preferences.Save(key,toggle.Checked?1:0);sample.Invalidate();
+                };
+                options.Controls.Add(toggle);
+            };
+            option(8,"显示应用图标",o.showPreviewIcons,"PreviewIcons",v=>o.showPreviewIcons=v);
+            option(55,"悬停或键盘选中时显示标题",o.showTitles,"PreviewTitles",v=>o.showTitles=v);
+            option(102,"同一应用有多个窗口时显示色条",o.showMarkers,"WindowMarkers",v=>o.showMarkers=v);
+            var card=Card(211,127);
             TextAt(card,"图标位置",18,10,185,36,true);
             var box=Choices(card,257,15,253,o.previewPosition,"底部居中悬浮","左下角内嵌","左下角悬浮");
-            var sample=Card(320,178);
             box.SelectedIndexChanged+=delegate{
                 o.previewPosition=box.SelectedIndex;Preferences.Save("PreviewPosition",o.previewPosition);sample.Invalidate();
             };
-            Slider(card,63,"图标大小",o.previewPixels,"PreviewPixels",v=>{o.previewPixels=v;sample.Invalidate();},true);
+            Slider(card,56,"图标大小",o.previewPixels,"PreviewPixels",v=>{o.previewPixels=v;sample.Invalidate();},true);
             sample.Paint+=delegate(object sender,PaintEventArgs e){
-                var b=Box(143,15,244,116);
+                var b=Box(143,10,244,102);
                 using(var bg=new System.Drawing.Drawing2D.LinearGradientBrush(b,System.Drawing.Color.FromArgb(82,117,187),
                     System.Drawing.Color.FromArgb(32,49,92),35f))e.Graphics.FillRectangle(bg,b);
-                if(o.showPreviewIcons)e.Graphics.DrawIcon(f.Icon,IconPosition(b,P(o.previewPixels),o.previewPosition));
+                var icon=IconPosition(b,P(o.previewPixels),o.previewPosition);
+                if(o.showMarkers){
+                    using(var path=Rounded(Box(155,22,24,5),P(5)))
+                    using(var brush=new System.Drawing.SolidBrush(MarkerColor(0)))e.Graphics.FillPath(brush,path);
+                }
+                if(o.showTitles){
+                    var r=Box(209,0,112,30);
+                    r.Y=(o.showPreviewIcons?icon.Top:b.Bottom)-r.Height-P(6);
+                    using(var path=Rounded(r,P(16)))
+                    using(var brush=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(220,28,31,39)))e.Graphics.FillPath(brush,path);
+                    TextRenderer.DrawText(e.Graphics,"Glance 设置",normal,r,System.Drawing.Color.White,
+                        TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                }
+                if(o.showPreviewIcons)e.Graphics.DrawIcon(f.Icon,icon);
             };
-            foreach(Control c in page.Controls)if(c is Panel)foreach(Control item in c.Controls)
-                if(item is ToggleSwitch)((ToggleSwitch)item).CheckedChanged+=delegate{sample.Invalidate();};
         }
         void Grouping(){
             var style=Card(56,103);
@@ -34,7 +55,7 @@ internal sealed partial class Overview {
             box.SelectedIndexChanged+=delegate{
                 o.groupStyle=box.SelectedIndex;o.ForgetSlots();Preferences.Save("GroupStyle",o.groupStyle);
             };
-            TextAt(style,"同一应用达到以下数量时分组",18,55,298,36);
+            TextAt(style,"同一应用的分组门槛",18,55,298,36,true);
             var count=new NumericUpDown{AccessibleName="分组窗口数",Minimum=2,Maximum=99,
                 Value=o.groupCount,Bounds=Box(329,61,100,32),TextAlign=HorizontalAlignment.Right};
             style.Controls.Add(count);TextAt(style,"个窗口",443,55,78,36);
@@ -42,8 +63,8 @@ internal sealed partial class Overview {
                 o.groupCount=(int)count.Value;o.ForgetSlots();Preferences.Save("GroupCount",o.groupCount);
             };
             Switch(Card(170,86),"悬停自动展开","点击数量角标或选中后按空格也可以展开。",o.autoExpand,"GroupHover",v=>o.autoExpand=v);
-            Number(267,"展开等待",o.groupDelay,"GroupDelay",v=>o.groupDelay=v);
-            Number(344,"收拢等待",o.foldDelay,"FoldDelay",v=>o.foldDelay=v);
+            Number(267,"悬停后等待展开",o.groupDelay,"GroupDelay",v=>o.groupDelay=v);
+            Number(344,"移出后等待收拢",o.foldDelay,"FoldDelay",v=>o.foldDelay=v);
             Switch(Card(420,85),"滚轮轮换卡片","仅在堆叠上轮换，其他区域仍然滚动。",o.wheelCards,"WheelCards",v=>o.wheelCards=v);
         }
         void Exclusions(){

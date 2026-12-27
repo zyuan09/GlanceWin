@@ -14,7 +14,7 @@ internal sealed partial class Overview {
         return Math.Min(limit,(int)Math.Ceiling(width*(double)s.Height/Math.Max(1,s.Width)));
     }
     // Rows are built in desktop Y order, then ordered left to right within each row.
-    // Keep the output indexed by the original tiles so keyboard and MRU order survive.
+    // Keep slots indexed by tile. CardOrder derives navigation after spatial memory.
     internal static Rectangle[] Rows(Rectangle area,Size[] sizes,PointF[] centers,int dx,int dy,int min,bool grid){
         int n=sizes.Length;
         if(n==0)return new Rectangle[0];

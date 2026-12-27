@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -48,7 +48,7 @@ internal sealed partial class Overview {
         rise=hover*(1-press)-.5*press+2.5*bounce-2*settle;
         opacity=1-settle;
     }
-    int ViewHeight{get{return Height-(strip==null?0:strip.Height+strip.Gap);}}
+    int ViewHeight{get{return Height-EdgeInset(1)-(strip==null?0:strip.Height+strip.Gap);}}
     void ClearDock(){if(strip!=null){strip.Dispose();strip=null;}}
     void RefreshDock(){
         ClearDock();
@@ -108,7 +108,7 @@ internal sealed partial class Overview {
             lift=(int)Math.Round(4*scale);
             inset=(int)Math.Round(16*scale);
             Gap=(int)Math.Round(32*scale)-inset;
-            capacity=Math.Max(1,(host.Width-2*host.pad-2*inset)/step);
+            capacity=Math.Max(1,(host.Width-host.EdgeInset(2)-host.EdgeInset(3)-2*host.pad-2*inset)/step);
             zoom=new float[items.Length];initial=new float[items.Length];
             sprites=new Bitmap[items.Length];
             ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
@@ -214,7 +214,7 @@ internal sealed partial class Overview {
             if(Owner==null)Owner=host;
             if(layer==IntPtr.Zero)using(var frame=Compose())layer=frame.GetHbitmap(Color.FromArgb(0));
             double t=Clicking?host.initialGlass:Math.Min(1,Math.Max(0,progress));
-            var pos=new Point(host.Left+(host.Width-Width)/2,host.Bottom-Gap-Height+(int)((1-t)*inset));
+            var pos=new Point(host.Left+(host.Width+host.EdgeInset(2)-host.EdgeInset(3)-Width)/2,host.Bottom-host.EdgeInset(1)-Gap-Height+(int)((1-t)*inset));
             var bounds=ClientSize;var origin=Point.Empty;
             uint blend=0x01000000u|((uint)Math.Round(255*t)<<16);
             IntPtr dc=CreateCompatibleDC(IntPtr.Zero);

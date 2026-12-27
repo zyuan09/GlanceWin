@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System;
@@ -76,7 +76,7 @@ internal sealed partial class Overview {
         if(badge!=null&&badge.Showing&&badge.target==t.hwnd)return;
         int h=Math.Max(26,Math.Min(42,pad*3)),w=h*4/3;
         if(badge==null)badge=new CloseBadge(this);
-        int y=Math.Max(0,t.cell.Top);
+        int y=Math.Max(ViewTop,t.cell.Top);
         if(y+h>Math.Min(Height,t.cell.Bottom)||w>t.cell.Width){HideBadge();return;}
         badge.Place(t.hwnd,new Rectangle(PointToScreen(new Point(t.cell.Right-w,y)),new Size(w,h)));
     }

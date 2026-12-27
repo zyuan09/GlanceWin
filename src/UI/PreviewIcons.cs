@@ -85,7 +85,7 @@ internal sealed partial class Overview {
     int IconHit(Point p){
         if(iconLayer!=null)for(int j=stamps.Count-1;j>=0;j--){
             var s=stamps[j];
-            if(s.index<tiles.Count&&tiles[s.index].match&&s.alpha>80&&s.box.Contains(p))return s.index;
+            if(s.index>=0&&s.index<tiles.Count&&tiles[s.index].match&&s.alpha>80&&s.box.Contains(p))return s.index;
         }
         return -1;
     }
@@ -94,19 +94,21 @@ internal sealed partial class Overview {
         if(iconLayer!=null){iconLayer.Dispose();iconLayer=null;}
     }
     void RefreshIcons(){
-        if(!Visible||leaving||!showPreviewIcons||Disposing||IsDisposed)return;
+        if(!Visible||leaving||(!showPreviewIcons&&!showMarkers)||Disposing||IsDisposed)return;
         stamps.Clear();
         double fade=exiting?Math.Max(0,1-3*playhead/Math.Max(1,exitSpan)):entering?Math.Max(0,Math.Min(1,(reveal-.5)*2)):1;
         for(int i=0;i<tiles.Count;i++){
             var t=tiles[i];
-            if(!t.onscreen||t.fallback||t.thumb==IntPtr.Zero)continue;
+            if(!t.onscreen)continue;
+            var face=t.group==null&&!t.fallback?t.visual:Drawn(t);
+            if(showMarkers&&t.marker>=0&&fade>0)AddMarker(t,face,(byte)((t.fallback?t.alpha:t.visualAlpha)*fade));
+            if(!showPreviewIcons||t.fallback||t.thumb==IntPtr.Zero)continue;
             var sprite=SpriteFor(t);
             if(sprite==null||fade<=0||t.visualAlpha==0)continue;
-            var face=t.group==null?t.visual:Drawn(t);
             int size=(int)Math.Round(scaledIcon*(.84+.16*fade+.065*t.lift));
             var box=IconPosition(face,size,previewPosition);
             if(Searching&&!exiting&&box.IntersectsWith(searchFrame))continue;
-            if(box.Bottom>ViewHeight||box.Top<0||box.Width<10)continue;
+            if(box.Bottom>ViewHeight||box.Top<ViewTop||box.Width<10)continue;
             stamps.Add(new Stamp{sprite=sprite,index=i,alpha=(byte)(t.visualAlpha*fade),box=box});
         }
         if(stamps.Count==0&&iconLayer==null)return;

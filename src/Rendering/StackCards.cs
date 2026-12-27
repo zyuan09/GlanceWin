@@ -23,6 +23,19 @@ internal sealed partial class Overview {
         t.visual=b;t.visualAlpha=a;
         if(arrangingCards||(t.submitted&&t.sentBox==b&&t.sentAlpha==a))return true;
         var p=new Props{flags=13,dest=new Rect(b),opacity=a,visible=1};
+        // Scrolling can bring part of a live thumbnail under a horizontal bar.
+        // Restore the full source explicitly once the cropped card scrolls back.
+        if(edgeBar!=null&&edgeSide<2&&b.Height>0&&t.source.Width>0&&t.source.Height>0){
+            int top=Math.Max(b.Top,ViewTop),bottom=Math.Min(b.Bottom,Height-EdgeInset(1));
+            if(bottom<=top)p.visible=0;
+            else{
+                p.flags|=2;
+                p.dest.t=top;p.dest.b=bottom;
+                p.src.r=t.source.Width;
+                p.src.t=(int)((long)(top-b.Top)*t.source.Height/b.Height);
+                p.src.b=Math.Max(p.src.t+1,(int)((long)(bottom-b.Top)*t.source.Height/b.Height));
+            }
+        }
         if(DwmUpdateThumbnailProperties(t.thumb,ref p)!=0){t.submitted=false;return false;}
         t.submitted=true;t.sentBox=b;t.sentAlpha=a;return true;
     }
@@ -85,6 +98,7 @@ internal sealed partial class Overview {
         return result;
     }
     void StartCards(Dictionary<Tile,Pose> before,int duration,Tile opening,bool cycle){
+        HideTitle(true);
         var after=CaptureCards();
         var order=new List<Tile>();
         var active=new HashSet<Tile>();

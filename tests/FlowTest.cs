@@ -93,7 +93,12 @@ class FlowTest{
  Check(((Rectangle)Get(tiles[34],"content")).Top>=o.Height,"focus below first screen");
  foreach(int duration in new[]{0,240}){
      Set(o,"ms",duration);Call("LayoutPage",true);
-     Check((int)Get(o,"scrollY")==0&&(int)Get(o,"scrollGoal")==0,"open at top with focus below");
+     Check((bool)Get(o,"selected")&&(int)Get(o,"index")==34,"active index below first screen");
+     var active=(Rectangle)Get(tiles[34],"cell");
+     Check(active.Top>=0&&active.Bottom<=o.Height,"active card visible on entry");
+     Call("EndMotion");Set(o,"entryWindow",null);Call("LayoutPage",false);
+     Check(!(bool)Get(o,"selected")&&(int)Get(o,"scrollY")==0,"no active card opens at top");
+     Set(o,"entryWindow",tiles[34]);
      Wheel(-24000);Frame();
  }
  int oldY=(int)Get(o,"scrollY");

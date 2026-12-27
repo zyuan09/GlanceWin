@@ -63,7 +63,7 @@ internal sealed partial class Overview {
             if(old!=null)old.Dispose();
         }
         int h=searchBox.PreferredHeight+px,w=Math.Min(px*26,Width*3/4);
-        searchFrame=new Rectangle((Width-w)/2,Searching?px/2:-h-4,w,h);
+        searchFrame=new Rectangle((Width-w)/2,Searching?ViewTop+px/2:-h-4,w,h);
         searchBox.Width=Math.Max(1,w-h-4*px);
         searchBox.Location=new Point(searchFrame.Left+h,searchFrame.Top+(h-searchBox.Height)/2);
         searchBox.Visible=true;searchBox.Focus();
@@ -139,7 +139,7 @@ internal sealed partial class Overview {
     }
     int NextMatch(int start,int direction){
         for(int i=0;i<tiles.Count;i++){
-            start=(start+direction+tiles.Count)%tiles.Count;
+            start=start<0?navigation[direction<0?tiles.Count-1:0]:navigation.Step(start,direction);
             if(tiles[start].match)return start;
         }
         return -1;

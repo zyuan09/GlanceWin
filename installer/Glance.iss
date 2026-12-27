@@ -62,6 +62,8 @@ en.RemoveWarning=Some startup entries could not be checked or removed. Please ch
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+Source: "..\bin\avifdec.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\third-party\avif\*.txt"; DestDir: "{app}\licenses\avif"; Flags: ignoreversion
 Source: "..\bin\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
