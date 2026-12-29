@@ -44,7 +44,7 @@ internal sealed partial class Overview {
         StopGroupTimer();
         var before=CaptureCards();
         if(t!=null){
-            oldScroll=scrollY;expanded=t.path;scrollY=0;
+            oldScroll=scrollY;expanded=t.GroupKey;scrollY=0;
         }
         else{expanded=null;scrollY=oldScroll;}
         arrangingCards=true;
@@ -52,16 +52,17 @@ internal sealed partial class Overview {
         StartCards(before,t!=null?240:200,t,false);
     }
     static bool Groupable(Tile t){
-        return !String.IsNullOrEmpty(t.path)&&(t.policy&(Rule.Icon|Rule.Separate))==0&&
-            !t.path.EndsWith(@"\ApplicationFrameHost.exe",StringComparison.OrdinalIgnoreCase);
+        return (t.policy&(Rule.Icon|Rule.Separate))==0&&t.GroupKey.Length!=0;
     }
     bool InExpandedGroup(Tile t){
-        return expanded!=null&&Groupable(t)&&String.Equals(t.path,expanded,StringComparison.OrdinalIgnoreCase);
+        return expanded!=null&&Groupable(t)&&String.Equals(t.GroupKey,expanded,StringComparison.OrdinalIgnoreCase);
     }
     void RestoreCatalog(){
         if(allTiles.Count==0)return;
         tiles.Clear();
         foreach(var t in allTiles){
+            // The outer bounds can stay unchanged while the grid membership changes.
+            if(t.group!=null&&groupStyle==2)t.submitted=false;
             t.group=null;
             if(!t.retired&&IsWindowVisible(t.hwnd)&&SameWindow(t.hwnd,t.pid))tiles.Add(t);
             else t.Release();
@@ -88,10 +89,11 @@ internal sealed partial class Overview {
             // Keep the expanded view open even when closing windows drops it below the threshold.
             foreach(var t in tiles)if(!InExpandedGroup(t))hidden.Add(t);
         }else{
-            foreach(var bucket in tiles.Where(Groupable).GroupBy(t=>t.path,StringComparer.OrdinalIgnoreCase)){
+            foreach(var bucket in tiles.Where(Groupable).GroupBy(t=>t.GroupKey,StringComparer.OrdinalIgnoreCase)){
                 if(bucket.Count()<groupCount)continue;
                 var members=bucket.OrderBy(t=>t==entryWindow||t.hwnd==previous?-1:t.rank).ToList();
                 members[0].group=members;
+                if(groupStyle==2)members[0].submitted=false;
                 for(int i=1;i<members.Count;i++)hidden.Add(members[i]);
             }
             if(hidden.Count==0)return false;
@@ -130,8 +132,11 @@ internal sealed partial class Overview {
         for(int i=1;i<Math.Min(4,head.group.Count);i++){
             var t=head.group[i];
             if(t.fallback)continue;
-            if(!RegisterCard(t))continue;
-            PaintCard(t,Fit(GroupPart(b,i,head.group.Count),t.source),opacity);
+            if(!RegisterCard(t)||!PaintCard(t,Fit(GroupPart(b,i,head.group.Count),t.source),opacity)){
+                // A dead DWM handle must not leave an empty quadrant or retry every frame.
+                t.ReleaseThumb();t.fallback=true;
+                Invalidate(GroupPart(b,i,head.group.Count));
+            }
         }
     }
     void DrawGroups(Graphics g){
@@ -153,7 +158,11 @@ internal sealed partial class Overview {
                 }
             }else for(int i=1;i<Math.Min(4,t.group.Count);i++){
                 var member=t.group[i];
-                if(member.thumb==IntPtr.Zero)g.DrawIcon(SystemIcons.Application,IconBounds(GroupPart(b,i,t.group.Count)));
+                if(member.thumb!=IntPtr.Zero)continue;
+                var icon=IconBounds(GroupPart(Drawn(t),i,t.group.Count));
+                var picture=member.picture??t.picture;
+                if(picture!=null)g.DrawImage(picture,icon);
+                else g.DrawIcon(SystemIcons.Application,icon);
             }
             var box=CountBox(b);
             if(box.Height<2)continue;

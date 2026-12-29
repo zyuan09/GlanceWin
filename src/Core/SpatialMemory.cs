@@ -58,7 +58,7 @@ internal sealed partial class Overview {
         for(int i=0;i<n;i++){
             Tile t=tiles[i];Slot slot;
             if(t.group!=null){
-                if(!map.groups.TryGetValue(t.path,out slot))continue;
+                if(!map.groups.TryGetValue(t.GroupKey,out slot))continue;
             }else{
                 if(!slots.TryGetValue(t.hwnd,out slot)||slot.pid!=t.pid)continue;
                 if(!t.minimized&&(Math.Abs(slot.center.X-t.center.X)>Width/12||Math.Abs(slot.center.Y-t.center.Y)>Height/12)){
@@ -105,7 +105,7 @@ internal sealed partial class Overview {
         for(int i=0;i<n;i++){
             Tile t=tiles[i];
             var saved=new Slot{pid=t.pid,center=t.center,box=result[i]};
-            if(t.group!=null)map.groups[t.path]=saved;
+            if(t.group!=null)map.groups[t.GroupKey]=saved;
             else if(t.hwnd!=IntPtr.Zero)slots[t.hwnd]=saved;
         }
         if(layoutStyle==Balanced&&vacancies.Count>0&&!memoryArea.IsEmpty)

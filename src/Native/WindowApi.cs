@@ -13,7 +13,8 @@ internal sealed partial class Overview {
         public int l,t,r,b;
         public Rect(Rectangle q){l=q.Left;t=q.Top;r=q.Right;b=q.Bottom;}
     }
-    [StructLayout(LayoutKind.Sequential)]
+    // dwmapi.h uses pshpack1.h. BOOL fVisible follows BYTE opacity at offset 37.
+    [StructLayout(LayoutKind.Sequential,Pack=1)]
     struct Props {
         public uint flags;
         public Rect dest,src;

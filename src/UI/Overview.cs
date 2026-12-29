@@ -10,6 +10,8 @@ using System.Windows.Forms;
 internal sealed partial class Overview : Form {
     sealed class Tile {
         public string caption,path,search,spriteKey;
+        string groupKey;
+        public string GroupKey{get{return groupKey??(groupKey=GroupIdentity(hwnd,pid,path));}}
         public Rule policy;
         public int rank;
         public int marker=-1;

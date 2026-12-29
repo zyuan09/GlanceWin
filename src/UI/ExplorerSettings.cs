@@ -68,7 +68,7 @@ internal sealed partial class Overview {
                 open.Enabled=o.autoExpand;
                 wheel.Enabled=o.groupEnabled&&o.groupStyle==1;
             };
-            Switch(main,"启用窗口分组","将同一应用的多个窗口合并为一张预览卡片。",o.groupEnabled,"GroupEnabled",v=>{
+            Switch(main,"启用窗口分组","单按 Win 时按窗口数分组，标签页不计数。搜索和 Alt + Tab 不分组。",o.groupEnabled,"GroupEnabled",v=>{
                 o.groupEnabled=v;o.StopGroupTimer();o.ForgetSlots();sync();
             });
             for(int i=1;i<=2;i++){

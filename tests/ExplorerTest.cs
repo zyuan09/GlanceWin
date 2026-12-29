@@ -102,7 +102,13 @@ internal sealed partial class Overview {
             VerifyView(tiles.Single(t=>t.caption=="solo-window").group==null,"solo");
             var head=tiles.First(t=>t.group!=null&&String.Equals(t.path,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase));
             VerifyView(head.group.Count==forms.Count-3,"group size");
-            if(style==2)VerifyView(head.group[1].thumb!=IntPtr.Zero,"grid thumbnails");
+            if(style==2){
+                for(int i=0;i<4;i++){
+                    var cell=head.group[i];
+                    VerifyView(cell.submitted&&cell.sentAlpha==255&&GroupPart(head.cell,i,head.group.Count).Contains(cell.sentBox),"live quadrant "+i);
+                }
+                VerifyView(head.group.Skip(4).All(t=>t.thumb==IntPtr.Zero),"only four live grid windows");
+            }
             else{
                 var views=head.group;
                 VerifyView(views.Take(3).All(t=>t.thumb!=IntPtr.Zero&&t.visualAlpha>0),"three live cards");
@@ -121,6 +127,18 @@ internal sealed partial class Overview {
             searchBox.Text="微信测试";VerifyView(selected&&tiles[index].caption=="微信测试","title search");
             searchBox.Text="not-present-glance-123";VerifyView(!selected,"no match");
             searchBox.Clear();VerifyView(tiles.Any(t=>t.group!=null),"search restore");
+            if(style==2){
+                var grid=tiles.First(t=>t.group!=null&&t.group.Contains(head));
+                VerifyView(grid.group.Take(4).All(t=>t.submitted&&t.sentAlpha==255),"restore live grid after search");
+                var target=grid.group[3];
+                var rect=target.sentBox;
+                exitMs=150;
+                OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,rect.Left+rect.Width/2,rect.Top+rect.Height/2,0));
+                VerifyView(exiting&&destination==target.hwnd,"click bottom-right grid member");
+                HandoffTest.Pump(360);exitMs=0;
+                VerifyView(!Visible&&allTiles.Count==0,"grid click cleanup");
+                continue;
+            }
             CancelOverview();VerifyView(allTiles.Count==0&&!Visible,"cleanup");
         }
         SetForegroundWindow(forms[0].Handle);HandoffTest.Pump(60);
@@ -418,12 +436,15 @@ class ExplorerTest {
         var forms=new List<Form>();
         try{
             using(var o=new Overview())o.CheckGroupCounts();
-            Console.WriteLine("Per-application thresholds passed");
+            using(var o=new Overview())o.CheckHostedGroups();
+            Console.WriteLine("Per-application thresholds and hosted app identities passed");
             for(int i=0;i<36;i++){
                 var f=new Form{Text=i==0?"微信测试":i==1?"hide-window":i==2?"solo-window":i==3?"icon-window":"Test "+i,Width=520,Height=360};
                 forms.Add(f);f.Show();
             }
             HandoffTest.Pump(80);
+            using(var o=new Overview())o.CheckGridRendering(forms);
+            Console.WriteLine("Grid fallback, DWM layout and scroll recovery passed");
             using(var o=new Overview())o.TestStackInput(forms);
             if(Environment.GetEnvironmentVariable("GLANCE_STACK_ONLY")=="1"){
                 Console.WriteLine("Stack hover, animated wheel, thumbnail cleanup and click target passed");return 0;

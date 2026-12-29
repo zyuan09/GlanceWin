@@ -263,12 +263,15 @@ internal sealed partial class Overview {
         if(t.thumb!=IntPtr.Zero)return true;
         if(t.fallback)return false;
         // Register the rear cards first to avoid re-registering the front for stacking.
-        if(t.group!=null){
-            int depth=Math.Min(groupStyle==1?3:4,t.group.Count);
+        if(t.group!=null&&groupStyle==1){
+            int depth=Math.Min(3,t.group.Count);
             for(int j=depth-1;j>0;j--)RegisterCard(t.group[j]);
         }
         var estimate=t.source;
-        if(!RegisterCard(t)){ReleasePreview(t);return false;}
+        if(!RegisterCard(t)){
+            if(t.group==null||groupStyle!=2)ReleasePreview(t);
+            return false;
+        }
         if(estimate!=t.source&&!t.slot.IsEmpty){
             t.content=Fit(t.slot,t.source);
             if(t.alignBottom)t.content.Y=t.slot.Bottom-t.content.Height;

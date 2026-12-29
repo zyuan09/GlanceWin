@@ -17,6 +17,9 @@ internal sealed partial class Overview {
     void PresentPreview(Tile t,Rectangle bounds,byte opacity){
         if(!t.match&&!exiting)opacity=(byte)(opacity/5);
         var old=t.current;t.current=bounds;t.alpha=opacity;
+        // The first member owns the layout, not the other DWM relationships.
+        bool grid=t.group!=null&&groupStyle==2&&!exiting;
+        if(grid)GridPreview(t,bounds,opacity);
         if(t.thumb!=IntPtr.Zero){
             var dest=bounds;
             if(Searching&&!exiting&&bounds.Top<searchFrame.Bottom+4&&bounds.Bottom>0){
@@ -24,15 +27,14 @@ internal sealed partial class Overview {
                 dest=Fit(new Rectangle(bounds.Left,top,bounds.Width,Math.Max(1,bounds.Bottom-top)),bounds.Size);
                 if(bounds.Bottom<=top)opacity=0;
             }
-            if(t.group!=null&&!exiting){
-                if(groupStyle==1)dest=StackPreview(t,bounds,opacity);
-                else{
-                    GridPreview(t,bounds,opacity);
-                    dest=Fit(GroupPart(bounds,0,t.group.Count),t.source);
-                }
-            }
+            if(grid)dest=Fit(GroupPart(bounds,0,t.group.Count),t.source);
+            else if(t.group!=null&&!exiting)dest=StackPreview(t,bounds,opacity);
             if(PaintCard(t,dest,opacity))return;
             StartFallback(t);
+        }
+        if(grid){
+            if(!old.IsEmpty&&old!=bounds)Invalidate(IconBounds(GroupPart(old,0,t.group.Count)));
+            Invalidate(IconBounds(GroupPart(bounds,0,t.group.Count)));return;
         }
         if(!old.IsEmpty&&old!=bounds)Invalidate(IconBounds(old));
         Invalidate(IconBounds(bounds));
@@ -98,6 +100,6 @@ internal sealed partial class Overview {
             return;
         }
         t.picture=image;t.iconLoaded=true;
-        Invalidate(IconBounds(Drawn(t)));
+        Invalidate(t.group!=null&&groupStyle==2?Drawn(t):IconBounds(Drawn(t)));
     }
 }

@@ -76,9 +76,10 @@ internal sealed partial class Overview {
             if(!t.fallback||!t.onscreen||t.alpha==0)continue;
             var rect=Drawn(t);
             if(!r.IntersectsWith(rect))continue;
-            var box=IconBounds(rect);
+            bool grid=t.group!=null&&groupStyle==2&&!exiting;
+            var box=IconBounds(grid?GroupPart(rect,0,t.group.Count):rect);
             if(t.picture==null){
-                if(t.iconLoaded&&t.alpha==255&&reveal>=1)g.DrawIcon(SystemIcons.Application,box);
+                if((grid||t.iconLoaded)&&t.alpha==255&&reveal>=1)g.DrawIcon(SystemIcons.Application,box);
                 continue;
             }
 

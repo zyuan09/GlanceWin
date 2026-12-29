@@ -87,7 +87,7 @@ internal sealed partial class Overview {
             var t=tiles[i];if(!t.Ready)continue;
             Rectangle b=Interpolate(t.from,t.preview,f);
             byte a=(byte)Math.Round(t.startAlpha+(255-t.startAlpha)*f);
-            if(t.current==b&&t.alpha==a)continue;
+            if(t.current==b&&t.alpha==a&&t.submitted)continue;
             PresentPreview(t,b,a);
         }
         if(x>=1){
@@ -200,7 +200,7 @@ internal sealed partial class Overview {
     void EntryFrame(Tile t,double time,double span=1){
         byte alpha;
         Rectangle b=EntryPose(t,t.preview,255,time,span,out alpha);
-        if(time>0&&t.current==b&&t.alpha==alpha)return;
+        if(time>0&&t.current==b&&t.alpha==alpha&&t.submitted)return;
         PresentPreview(t,b,alpha);
     }
     [StructLayout(LayoutKind.Sequential)]
