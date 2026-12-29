@@ -264,6 +264,60 @@ internal sealed partial class Overview {
             }finally{scene=original;sceneBounds=bounds;}
         }
     }
+    void TestBluetooth(EdgeBar bar,System.Drawing.Point point){
+        var stereo=new EdgeDevices.Output{id="wireless-1",colorId="device-1",name="蓝牙耳机"};
+        var headset=new EdgeDevices.Output{id="handsfree",colorId="device-1",headset=true,name="免提"};
+        var speaker=new EdgeDevices.Output{id="wireless-2",colorId="device-2",name="蓝牙音箱",connected=true};
+        var pair=EdgeDevices.GroupBluetooth(new List<EdgeDevices.Output>{headset,speaker,stereo});
+        VerifyView(pair.Count==2&&pair.Contains(stereo)&&!pair.Contains(headset),"one dot per Bluetooth device");
+        EdgeDevices.AssignSlots(pair);
+        int saved=stereo.slot;
+        stereo.id="new-endpoint-id";
+        pair.Reverse();EdgeDevices.AssignSlots(pair);
+        VerifyView(saved==stereo.slot&&saved!=speaker.slot,"stable Bluetooth slots");
+        var mirror=new EdgeDevices.Output{id=stereo.id};
+        EdgeDevices.AssignSlots(new List<EdgeDevices.Output>{mirror});
+        VerifyView(mirror.slot==saved,"same color in volume panel");
+        EdgeDevices.testBluetooth=pair;
+        EdgeDevices.testOutputs=pair;EdgeDevices.testDefault="local";
+        int requests=0;
+        try{
+            EdgeDevices.testConnect=d=>{requests++;d.connected=true;};
+            bar.Click(new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0));
+            HandoffTest.Pump(180);
+            VerifyView(bar.popup.item==2&&bar.bluetooth==pair,"Bluetooth panel opened");
+            var dot=new System.Drawing.Point(bar.Px(pair.IndexOf(stereo)==0?124:156),bar.Px(96));
+            bar.popup.ClickAudio(dot);bar.popup.ClickAudio(dot);
+            HandoffTest.Pump(360);
+            VerifyView(requests==1&&bar.sound.id==stereo.id&&bar.connecting==null,"connect once then switch");
+            using(var image=new System.Drawing.Bitmap(bar.popup.Width,bar.popup.Height)){
+                bar.popup.DrawToBitmap(image,bar.popup.ClientRectangle);image.Save("bin/bluetooth-preview.png");
+                VerifyView(image.GetPixel(dot.X,dot.Y).ToArgb()==MarkerColor(saved).ToArgb(),"Bluetooth dot color");
+            }
+            bar.ChooseBluetooth(speaker);HandoffTest.Pump(240);
+            VerifyView(requests==1&&bar.sound.id==speaker.id,"connected speaker skips reconnect");
+            stereo.connected=false;
+            EdgeDevices.testConnect=d=>{throw new InvalidOperationException();};
+            bar.ChooseBluetooth(stereo);HandoffTest.Pump(260);
+            VerifyView(bar.bluetoothError!=null&&bar.sound.id==speaker.id,"failed connection retains previous output");
+            EdgeDevices.testConnect=d=>{};
+            bar.ChooseBluetooth(stereo);HandoffTest.Pump(60);bar.HidePanel();
+            stereo.connected=true;HandoffTest.Pump(300);
+            VerifyView(EdgeDevices.testDefault==speaker.id,"closing panel cancels pending switch");
+            excludedOutputs.Set(speaker.colorId,speaker.name,true);
+            bar.Click(new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0));
+            bar.Audio(enumerate:true);HandoffTest.Pump(260);
+            VerifyView(bar.bluetooth.Single()==stereo&&bar.outputs.Single()==stereo,"excluded in both panels");
+            excludedOutputs.Set(stereo.colorId,stereo.name,true);
+            bar.ReadBluetooth();bar.Audio(enumerate:true);HandoffTest.Pump(260);
+            VerifyView(bar.bluetoothHidden&&bar.outputsHidden&&bar.bluetooth.Count==0&&bar.outputs.Count==0&&
+                EdgeDevices.testDefault==speaker.id,"all excluded without switching");
+            Console.WriteLine("Bluetooth grouping, colors, connect, switch, failure, cancellation and exclusions passed");
+        }finally{
+            bar.HidePanel();excludedOutputs.Clear();
+            EdgeDevices.testBluetooth=EdgeDevices.testOutputs=null;EdgeDevices.testConnect=null;
+        }
+    }
     void TestEdge(){
         for(int side=0;side<4;side++)for(int align=0;align<3;align++){
             var b=EdgeBar.Position(ClientSize,32,side,align,2);
@@ -343,17 +397,18 @@ internal sealed partial class Overview {
         var message=new Message();ProcessCmdKey(ref message,Keys.Escape);
         VerifyView(bar.popup==null&&Visible,"edge escape");
         try{
-            edgeWifi=edgeVolume=false;
+            point.X+=bar.thickness;TestBluetooth(bar,point);
+            edgeWifi=edgeVolume=edgeBluetooth=false;
             VerifyView(!ShowEdge,"empty edge hidden");
-            for(int i=0;i<2;i++){
-                edgeWifi=i==0;edgeVolume=i==1;
+            for(int i=0;i<3;i++){
+                edgeWifi=i==0;edgeVolume=i==1;edgeBluetooth=i==2;
                 using(var single=new EdgeBar(this)){
                     var b=single.bounds;
                     single.Click(new MouseEventArgs(MouseButtons.Left,1,b.Left+5,b.Top+5,0));
                     VerifyView(ShowEdge&&single.popup!=null&&single.popup.item==i,"single edge click");
                 }
             }
-        }finally{edgeWifi=edgeVolume=true;}
+        }finally{edgeWifi=edgeVolume=edgeBluetooth=true;}
         Console.WriteLine("Edge placement, dispatch, panels and wheel passed. Audio available: "+bar.sound.available+", WLAN available: "+(bar.wifi!=null&&bar.wifi.available));
     }
     internal int RuleCount{get{return rules.Count;}}

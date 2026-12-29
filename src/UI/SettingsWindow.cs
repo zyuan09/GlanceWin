@@ -93,7 +93,7 @@ internal sealed partial class Overview {
             "设置登录自启动和运行权限。","默认用 Win 打开概览。想用 Alt + Tab 打开时，请在下方选择 Glance。",
             "版本信息、项目主页和问题反馈。","为同一应用的多个窗口设置分组条件。",
             "按程序或窗口标题指定处理方式。","调整缩略图上的应用图标、标题和颜色标记。",
-            "从指定文件夹定时更换 Windows 桌面壁纸。","在概览边缘查看 Wi-Fi 和调节音量。","选择要隐藏的 Windows 任务栏按钮。"
+            "从指定文件夹定时更换 Windows 桌面壁纸。","在概览边缘查看 Wi-Fi、调节音量和切换蓝牙音频设备。","选择要隐藏的 Windows 任务栏按钮。"
         };
         readonly Timer slide=new Timer{Interval=15};
         readonly Stopwatch clock=new Stopwatch();
@@ -263,7 +263,7 @@ internal sealed partial class Overview {
         void Switch(Panel card,string name,string hint,bool on,string key,Action<bool> update){
             var toggle=new ToggleSwitch{Text=name,AccessibleName=name,Checked=on,Bounds=Box(18,10,494,34)};
             toggle.CheckedChanged+=delegate{update(toggle.Checked);Preferences.Save(key,toggle.Checked?1:0);};
-            card.Controls.Add(toggle);TextAt(card,hint,18,45,495,25).Font=small;
+            card.Controls.Add(toggle);if(hint!=null)TextAt(card,hint,18,45,495,25).Font=small;
         }
         void Number(int y,string name,int value,string key,Action<int> update,bool width=false,string hint=null){
             var panel=Card(y,hint==null?70:78);
@@ -465,7 +465,7 @@ internal sealed partial class Overview {
         }
         void ResetPage(){
             if(current==12){o.ResetTaskbar();SelectPage(12,false);return;}
-            if(current==11){o.edgeEnabled=o.edgeWifi=o.edgeVolume=true;o.edgeSide=0;o.edgeAlign=2;SaveEdge();SelectPage(11,false);return;}
+            if(current==11){o.excludedOutputs.Clear();o.edgeEnabled=o.edgeWifi=o.edgeVolume=o.edgeBluetooth=true;o.edgeSide=0;o.edgeAlign=2;SaveEdge();SelectPage(11,false);return;}
             if(current==10){o.ConfigureRotation(false,"",30);SelectPage(10,false);return;}
             if(current==0&&o.backgroundPath.Length>0)o.ChooseBackground("");
             foreach(Control panel in page.Controls)foreach(Control c in panel.Controls){

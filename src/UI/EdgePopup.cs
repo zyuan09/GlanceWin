@@ -18,7 +18,7 @@ internal sealed partial class Overview {
             ClientSize=new Size(P(280),P(item==0?242:126));
             using(var shape=Rounded(ClientRectangle,P(24)))Region=new Region(shape);
             label=new Font("Microsoft YaHei UI",P(14),GraphicsUnit.Pixel);
-            if(item==1)SetupOutputs();
+            if(item!=0)SetupOutputs();
         }
         protected override bool ShowWithoutActivation{get{return true;}}
         protected override CreateParams CreateParams{get{var cp=base.CreateParams;cp.ExStyle|=0x08000080;return cp;}}
@@ -27,12 +27,13 @@ internal sealed partial class Overview {
             base.WndProc(ref m);
         }
         internal void RefreshData(){
-            if(item==1)SyncOutputs();else offset=Math.Min(offset,MaxOffset);
+            if(item!=0)SyncOutputs();else offset=Math.Min(offset,MaxOffset);
             Invalidate();
         }
         int MaxOffset{get{return bar.wifi==null?0:Math.Max(0,bar.wifi.rows.Count-5);}}
         internal void ScrollPanel(int delta){
             if(item==1){KeepOpen();bar.WheelVolume(delta);return;}
+            if(item==2){TurnPage(-Math.Sign(delta));return;}
             offset=Math.Min(MaxOffset,Math.Max(0,offset-Math.Sign(delta)));Invalidate();
         }
         protected override void OnMouseWheel(MouseEventArgs e){ScrollPanel(e.Delta);}
@@ -84,7 +85,7 @@ internal sealed partial class Overview {
             }else ClickAudio(e.Location);
         }
         protected override void OnMouseMove(MouseEventArgs e){
-            if(item==1){MoveAudio(e);return;}
+            if(item!=0){MoveAudio(e);return;}
             Cursor=e.Y>=P(item==0?193:40)?Cursors.Hand:Cursors.Default;
         }
         protected override void OnMouseUp(MouseEventArgs e){dragging=false;Capture=false;}

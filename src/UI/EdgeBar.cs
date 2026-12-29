@@ -6,10 +6,12 @@ using System.Threading.Tasks;
 using System.Diagnostics;
 
 internal sealed partial class Overview {
+    readonly OutputExclusions excludedOutputs=new OutputExclusions();
     bool edgeEnabled=Preferences.Read("EdgeEnabled",1,1)!=0;
     bool edgeWifi=Preferences.Read("EdgeWifi",1,1)!=0;
     bool edgeVolume=Preferences.Read("EdgeVolume",1,1)!=0;
-    bool ShowEdge{get{return edgeEnabled&&(edgeWifi||edgeVolume);}}
+    bool edgeBluetooth=Preferences.Read("EdgeBluetooth",1,1)!=0;
+    bool ShowEdge{get{return edgeEnabled&&(edgeWifi||edgeVolume||edgeBluetooth);}}
     int edgeSide=Preferences.Read("EdgeSide",0,3),edgeAlign=Preferences.Read("EdgeAlign",2,2);
     EdgeBar edgeBar;
     int EdgeInset(int side){return edgeBar!=null&&edgeSide==side?edgeBar.thickness:0;}
@@ -51,12 +53,13 @@ internal sealed partial class Overview {
             if(pendingRight!=null)pendingRight.Dispose();
         }
     }
-    sealed class EdgeBar:IDisposable {
+    sealed partial class EdgeBar:IDisposable {
         readonly Overview host;
         internal readonly int thickness;
         internal readonly Rectangle bounds;
         readonly bool vertical;
-        readonly int firstItem,itemCount;
+        readonly int[] items=new int[3];
+        readonly int itemCount;
         readonly EdgeButton[] buttons;
         readonly Font symbols;
         int hot=-1;
@@ -77,15 +80,17 @@ internal sealed partial class Overview {
         internal EdgeBar(Overview owner){
             host=owner;vertical=host.edgeSide>=2;
             thickness=Math.Max(32,32*host.ScaledMinimum()/host.minPreview);
-            firstItem=host.edgeWifi?0:1;
-            itemCount=host.edgeWifi&&host.edgeVolume?2:1;
+            if(host.edgeWifi)items[itemCount++]=0;
+            if(host.edgeVolume)items[itemCount++]=1;
+            if(host.edgeBluetooth)items[itemCount++]=2;
             bounds=Position(host.ClientSize,thickness,host.edgeSide,host.edgeAlign,itemCount);
             symbols=new Font("Segoe MDL2 Assets",Px(16),GraphicsUnit.Pixel);
             buttons=new[]{
                 new EdgeButton{left=()=>Open(0),right=()=>Launch("ms-settings:network-wifi"),
                     enter=()=>{if(popup==null)Network(false);}},
                 new EdgeButton{left=()=>Open(1),right=()=>Launch("ms-settings:sound"),
-                    enter=()=>Audio(),middle=()=>Audio(-1,0,true),wheel=WheelVolume}
+                    enter=()=>Audio(),middle=()=>Audio(-1,0,true),wheel=WheelVolume},
+                new EdgeButton{left=()=>Open(2),right=()=>Launch("ms-settings:bluetooth")}
             };
         }
         internal void Start(){
@@ -94,7 +99,7 @@ internal sealed partial class Overview {
         }
         bool audioBusy,pendingMute,refresh,readOutputs;
         string pendingOutput;
-        internal bool switchFailed;
+        internal bool switchFailed,outputsHidden,bluetoothHidden;
         internal System.Collections.Generic.List<EdgeDevices.Output> outputs;
         int pendingLevel=-1,pendingDelta,wheelDelta;
         internal async void Audio(int level=-1,int delta=0,bool mute=false,string target=null,bool enumerate=false){
@@ -123,7 +128,10 @@ internal sealed partial class Overview {
                             }
                             return EdgeDevices.Volume(value,step,toggle);
                         });
-                        outputs=available;
+                        if(list){
+                            outputs=host.excludedOutputs.Visible(available);
+                            outputsHidden=available.Count>0&&outputs.Count==0;
+                        }
                         if(id!=null)switchFailed=sound.id!=id;
                     }
                     catch(Exception){sound=new EdgeDevices.Sound();}
@@ -162,7 +170,7 @@ internal sealed partial class Overview {
         }
         internal bool HidePanel(){
             if(popup==null)return false;
-            popup.Dispose();popup=null;return true;
+            CancelBluetooth();popup.Dispose();popup=null;return true;
         }
         void Open(int item,int wheelStep=0){
             bool same=popup!=null&&popup.item==item;
@@ -178,11 +186,13 @@ internal sealed partial class Overview {
                 Math.Max(host.Top+gap,Math.Min(y,host.Bottom-popup.Height-gap)));
             if(wheelStep!=0)popup.StartWheelTimeout();
             popup.Show(host);
-            if(item==0)Network(true);else{switchFailed=false;Audio(delta:wheelStep,enumerate:true);}
+            if(item==0)Network(true);
+            else if(item==2){bluetoothError=null;ReadBluetooth();}
+            else{switchFailed=false;Audio(delta:wheelStep,enumerate:true);}
         }
         int At(Point p){
             if(!bounds.Contains(p))return -1;
-            return firstItem+(vertical?p.Y-bounds.Top:p.X-bounds.Left)/thickness;
+            return items[(vertical?p.Y-bounds.Top:p.X-bounds.Left)/thickness];
         }
         internal bool Hover(Point p){
             int i=At(p);
@@ -215,14 +225,14 @@ internal sealed partial class Overview {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             int opacity=(int)(255*Math.Min(1,host.reveal));
             for(int slot=0;slot<itemCount;slot++){
-                int i=firstItem+slot;
+                int i=items[slot];
                 var b=new Rectangle(bounds.Left+(vertical?0:slot*thickness),bounds.Top+(vertical?slot*thickness:0),thickness,thickness);
                 if(hot==i){
                     var r=Rectangle.Inflate(b,-Px(2),-Px(2));
                     using(var shape=Rounded(r,Px(12)))using(var fill=new SolidBrush(Color.FromArgb(opacity/5,Color.White)))g.FillPath(fill,shape);
                 }
-                string glyph=sound.muted?"\ue74f":sound.level==0?"\ue992":sound.level<34?"\ue993":sound.level<67?"\ue994":"\ue995";
-                bool dim=i==0?wifi==null||!wifi.connected:!sound.available;
+                string glyph=i==2?"\ue702":sound.muted?"\ue74f":sound.level==0?"\ue992":sound.level<34?"\ue993":sound.level<67?"\ue994":"\ue995";
+                bool dim=i==0?wifi==null||!wifi.connected:i==1&&!sound.available;
                 using(var fg=new SolidBrush(Color.FromArgb(dim?opacity*2/3:opacity,Color.White)))
                 using(var shadow=new SolidBrush(Color.FromArgb(opacity/2,Color.Black))){
                     if(i==0){

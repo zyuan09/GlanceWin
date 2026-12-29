@@ -66,34 +66,49 @@ internal static partial class EdgeDevices {
         void SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)]string id,int role);
     }
     internal sealed class Output {
-        internal string id,name;
+        internal string id,name,filter,colorId,containerKey;
+        internal bool connected,headset;
         internal int slot;
     }
-    static string Name(Device device){
+    static string Name(Device device,out string container){
+        container=null;
         Properties store=null;
         try{
             device.OpenPropertyStore(0,out store);
+            container=ContainerId(store);
             var key=new EdgePropertyKey{format=new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),index=14};
             Variant v;store.Read(ref key,out v);
             try{return v.type==31?Marshal.PtrToStringUni(v.ptr):null;}
             finally{PropVariantClear(ref v);}
         }finally{if(store!=null)Marshal.ReleaseComObject(store);}
     }
-    internal static List<Output> Outputs(){
+    internal static List<Output> Outputs(bool bluetooth=false){
 #if GLANCE_TEST
-        if(testOutputs!=null)return testOutputs;
+        if(bluetooth&&testBluetooth!=null)return testBluetooth;
+        if(!bluetooth&&testOutputs!=null)return testOutputs;
 #endif
         var result=new List<Output>();
         Enumerator devices=null;Collection collection=null;
         try{
-            devices=CreateEnumerator();devices.EnumAudioEndpoints(0,1,out collection);
+            devices=CreateEnumerator();devices.EnumAudioEndpoints(0,bluetooth?9:1,out collection);
             int count;collection.Count(out count);
             for(int i=0;i<count;i++){
                 Device d=null;
                 try{
                     collection.Item(i,out d);
                     string id;d.GetId(out id);
-                    result.Add(new Output{id=id,name=Name(d)??"音频输出设备"});
+                    string filter=bluetooth?BluetoothFilter(d):null;
+                    if(bluetooth&&filter==null)continue;
+                    string container;
+                    var output=new Output{id=id,name=Name(d,out container)??"音频输出设备",filter=filter};
+                    output.containerKey=container==null?null:"bluetooth-"+container;
+                    if(bluetooth){
+                        int state;d.GetState(out state);
+                        output.connected=state==1;
+                        output.headset=filter.IndexOf("BTHHF",StringComparison.OrdinalIgnoreCase)>=0;
+                        output.colorId=output.containerKey;
+                    }
+                    result.Add(output);
                 }catch(COMException){}
                 finally{if(d!=null)Marshal.ReleaseComObject(d);}
             }
@@ -101,11 +116,16 @@ internal static partial class EdgeDevices {
             if(collection!=null)Marshal.ReleaseComObject(collection);
             if(devices!=null)Marshal.ReleaseComObject(devices);
         }
+        if(bluetooth)result=GroupBluetooth(result);
         AssignSlots(result);
         return result;
     }
     // Stable FNV-1a palette seed. Reserve slots for disconnected devices as well.
+    static readonly object colorLock=new object();
     internal static void AssignSlots(List<Output> list){
+        lock(colorLock)AssignColors(list);
+    }
+    static void AssignColors(List<Output> list){
         list.Sort((a,b)=>StringComparer.Ordinal.Compare(a.id,b.id));
         var used=new HashSet<int>();
         RegistryKey key=null;
@@ -115,14 +135,21 @@ internal static partial class EdgeDevices {
                 object n=key.GetValue(name);if(n is int&&(int)n>=0)used.Add((int)n);
             }
             foreach(var output in list){
-                object saved=key==null?null:key.GetValue(output.id);
-                if(saved is int&&(int)saved>=0){output.slot=(int)saved;continue;}
+                var identity=output.colorId??output.id;
+                object saved=key==null?null:key.GetValue(identity)??key.GetValue(output.id);
+                if(saved is int&&(int)saved>=0){output.slot=(int)saved;
+                    if(identity!=output.id){
+                        if(key.GetValue(identity)==null)key.SetValue(identity,output.slot);
+                        if(!Object.Equals(key.GetValue(output.id),saved))key.SetValue(output.id,output.slot);
+                    }
+                    continue;
+                }
                 uint hash=2166136261;
-                foreach(char c in output.id)hash=unchecked((hash^c)*16777619);
+                foreach(char c in identity)hash=unchecked((hash^c)*16777619);
                 int start=(int)(hash%12),slot=start;
                 for(int i=1;!used.Add(slot);i++)slot=i/12*12+(start+i)%12;
                 output.slot=slot;
-                if(key!=null)key.SetValue(output.id,slot);
+                if(key!=null){key.SetValue(output.id,slot);if(identity!=output.id)key.SetValue(identity,slot);}
             }
         }finally{if(key!=null)key.Dispose();}
         list.Sort((a,b)=>a.slot.CompareTo(b.slot));

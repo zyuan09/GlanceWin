@@ -15,7 +15,7 @@ internal static partial class EdgeDevices {
     }
     [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface Device {
-        void Activate(ref Guid iid,uint context,IntPtr args,[MarshalAs(UnmanagedType.Interface)]out Endpoint endpoint);
+        void Activate(ref Guid iid,uint context,IntPtr args,[MarshalAs(UnmanagedType.IUnknown)]out object instance);
         void OpenPropertyStore(int mode,out Properties properties);
         void GetId([MarshalAs(UnmanagedType.LPWStr)]out string id);
         void GetState(out int state);
@@ -50,7 +50,7 @@ internal static partial class EdgeDevices {
             devices=CreateEnumerator();
             devices.GetDefaultAudioEndpoint(0,1,out device);
             Guid iid=typeof(Endpoint).GUID;
-            device.Activate(ref iid,23,IntPtr.Zero,out endpoint);
+            object instance;device.Activate(ref iid,23,IntPtr.Zero,out instance);endpoint=(Endpoint)instance;
             float level;int mute;
             endpoint.GetScalar(out level);endpoint.GetMute(out mute);
 #if !GLANCE_TEST

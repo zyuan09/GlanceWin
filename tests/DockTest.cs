@@ -24,6 +24,53 @@ class DockTest {
         var elapsed=Stopwatch.StartNew();
         do{Application.DoEvents();Thread.Sleep(5);}while(elapsed.ElapsedMilliseconds<ms);
     }
+    static void TestExclusions(Button button){
+        var bt=new EdgeDevices.Output{id="stereo",colorId="bluetooth-a",containerKey="bluetooth-a",name="蓝牙耳机",connected=true,slot=3};
+        EdgeDevices.testBluetooth=new List<EdgeDevices.Output>{bt,
+            new EdgeDevices.Output{id="wireless",colorId="bluetooth-b",name="蓝牙音箱",slot=6}};
+        EdgeDevices.testOutputs=new List<EdgeDevices.Output>{
+            new EdgeDevices.Output{id="s1",name="扬声器",slot=1},new EdgeDevices.Output{id="s2",name="扬声器",slot=4},
+            new EdgeDevices.Output{id="stereo",name=bt.name,containerKey=bt.colorId},
+            new EdgeDevices.Output{id="handsfree",name="耳机免提",containerKey=bt.colorId}};
+        Exception error=null;
+        try{
+            using(var timer=new System.Windows.Forms.Timer{Interval=50}){
+                int ticks=0;
+                timer.Tick+=delegate{
+                    var d=Application.OpenForms.Cast<Form>().FirstOrDefault(x=>x.Text=="排除音频设备");
+                    if(d==null)return;
+                    var list=Walk(d).OfType<ListView>().Single();
+                    if(!list.Enabled&&++ticks<100)return;
+                    timer.Stop();
+                    try{
+                        Check(list.Enabled&&list.Items.Count==4,"one row per physical Bluetooth device");
+                        list.Items[0].Checked=list.Items[2].Checked=true;
+                        var saved=new OutputExclusions();
+                        var remaining=saved.Visible(EdgeDevices.testOutputs);
+                        Check(saved.Count==2&&remaining.Count==1&&remaining[0].id=="s2","independent same-name speakers and shared Bluetooth exclusion");
+                        bt.id="reconnected";
+                        Check(saved.Visible(EdgeDevices.testBluetooth).Single().id=="wireless","persist through endpoint change");
+                        var empty=new List<EdgeDevices.Output>();
+                        Check(saved.Catalog(empty,empty).Count==2,"offline exclusions kept");
+                        Check(saved.Catalog(EdgeDevices.testOutputs,empty).Count==3,"saved Bluetooth device when scan unavailable");
+                        using(var bmp=new System.Drawing.Bitmap(d.Width,d.Height)){
+                            d.DrawToBitmap(bmp,new System.Drawing.Rectangle(0,0,bmp.Width,bmp.Height));
+                            bmp.Save("bin/exclude-preview.png");
+                        }
+                        list.Items[0].Checked=false;
+                        Check(new OutputExclusions().Count==1,"restore single");
+                        Walk(d).OfType<Button>().Single(b=>b.Text=="全部恢复").PerformClick();
+                        Check(new OutputExclusions().Count==0&&list.CheckedItems.Count==0,"restore all");
+                        list.Items[2].Checked=true;
+                    }catch(Exception ex){error=ex;}
+                    finally{d.Close();}
+                };
+                timer.Start();button.PerformClick();
+                if(error!=null)throw error;
+                Check(button.Text.Contains("(1)"),"exclusion count");
+            }
+        }finally{EdgeDevices.testOutputs=EdgeDevices.testBluetooth=null;}
+    }
     [STAThread]static int Main(){
         try{
             Application.EnableVisualStyles();
@@ -66,29 +113,35 @@ class DockTest {
                 Call(f.Tag,"ResetPage");
                 Check(o.taskbar.Status=="未启用"&&o.taskbar.Choices==0&&Preferences.Read("TaskbarExtensions",7,7)==0,"reset taskbar");
                 Call(f.Tag,"SelectPage",11,true);
+                var exclude=Walk(f).OfType<Button>().Single(b=>b.AccessibleName=="排除音频设备");
+                TestExclusions(exclude);
                 var placement=Walk(f).OfType<ComboBox>().ToArray();
                 placement[0].SelectedIndex=3;placement[1].SelectedIndex=0;
                 var edgeToggles=Walk(f).OfType<CheckBox>().ToDictionary(t=>t.AccessibleName);
                 edgeToggles["Wi-Fi"].Checked=false;
                 Check(Preferences.Read("EdgeWifi",1,1)==0&&(bool)Field(o,"edgeVolume"),"wifi independent");
                 edgeToggles["显示边缘状态栏"].Checked=false;
-                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled&&
-                    edgeToggles["显示边缘状态栏"].Enabled,"edge controls disabled");
+                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled&&!edgeToggles["蓝牙音频"].Enabled&&
+                    !exclude.Enabled&&edgeToggles["显示边缘状态栏"].Enabled,"edge controls disabled");
                 Call(f.Tag,"SelectPage",11,false);
                 placement=Walk(f).OfType<ComboBox>().ToArray();
                 edgeToggles=Walk(f).OfType<CheckBox>().ToDictionary(t=>t.AccessibleName);
-                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled,"edge disabled after reopen");
+                Check(placement.All(c=>!c.Enabled)&&!edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["音量"].Enabled&&!edgeToggles["蓝牙音频"].Enabled,"edge disabled after reopen");
                 edgeToggles["显示边缘状态栏"].Checked=true;
                 Check(placement.All(c=>c.Enabled)&&placement[0].SelectedIndex==3&&placement[1].SelectedIndex==0&&
                     edgeToggles["Wi-Fi"].Enabled&&!edgeToggles["Wi-Fi"].Checked&&edgeToggles["音量"].Enabled&&edgeToggles["音量"].Checked,
                     "edge options restored");
+                Check(edgeToggles["蓝牙音频"].Enabled&&edgeToggles["蓝牙音频"].Checked,"bluetooth enabled");
+                edgeToggles["蓝牙音频"].Checked=false;
+                Check(Preferences.Read("EdgeBluetooth",1,1)==0&&(bool)Field(o,"edgeVolume"),"bluetooth independent");
                 edgeToggles["音量"].Checked=false;
                 edgeToggles["显示边缘状态栏"].Checked=false;
                 Check(Preferences.Read("EdgeVolume",1,1)==0,"volume saved");
                 Check(Preferences.Read("EdgeSide",0,3)==3&&Preferences.Read("EdgeAlign",2,2)==0&&
                     Preferences.Read("EdgeEnabled",1,1)==0,"edge settings");
                 Call(f.Tag,"ResetPage");
-                Check((bool)Field(o,"edgeWifi")&&(bool)Field(o,"edgeVolume")&&Preferences.Read("EdgeWifi",0,1)==1&&Preferences.Read("EdgeVolume",0,1)==1,"edge item defaults");
+                Check(new OutputExclusions().Count==0,"edge reset clears excluded devices");
+                Check((bool)Field(o,"edgeBluetooth")&&Preferences.Read("EdgeBluetooth",0,1)==1&&(bool)Field(o,"edgeWifi")&&(bool)Field(o,"edgeVolume")&&Preferences.Read("EdgeWifi",0,1)==1&&Preferences.Read("EdgeVolume",0,1)==1,"edge item defaults");
                 Check((bool)Field(o,"edgeEnabled")&&(int)Field(o,"edgeSide")==0&&(int)Field(o,"edgeAlign")==2,"edge defaults");
                 Preferences.Save("GroupStyle",0);
                 using(var legacy=new Overview()){
